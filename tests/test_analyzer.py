@@ -725,3 +725,104 @@ class TestStreamingGrouping:
         centers = [(k + (min(ds, raw - k) - 1) / 2) * hop / sr for k in range(0, raw, ds)]
         assert np.allclose(times, centers, atol=1e-9), (times, centers)
         st._stft_cache.clear()
+
+
+# ── 长文件路径：列数超 TARGET_FRAMES 的降采样 / 分块 ───────────────────
+#
+# 这些分支只在"素材比 TARGET_FRAMES 长"时才走。真造长素材没法进 CI 的时预算，
+# 所以把 TARGET_FRAMES 调小逼出来：128 列 → 2 秒素材就会触发降采样、尾组、
+# 分块累加。曾经的 `times[tail:].mean(axis=1)` 让 multi / reassign 对
+# 3 分钟以上的曲子直接抛 AxisError（worker 吞掉 → UI 只是不出图）。
+
+class TestLongFilePaths:
+    SECONDS = 2.0
+    SR = 44100
+    SMALL = 128
+
+    @classmethod
+    def _analyzer(cls):
+        t = np.arange(int(cls.SR * cls.SECONDS)) / cls.SR
+        x = (0.2 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+        a = _make_analyzer_with_audio(x, cls.SR)
+        a.filepath = None            # 绕开 STFT 缓存，不跟别的用例互相污染
+        a.TARGET_FRAMES = cls.SMALL
+        return a
+
+    def test_standard_keeps_downsampled_tail(self):
+        a = self._analyzer()
+        freqs, times, db = a.spectrogram_db(n_fft=512)
+
+        assert db.shape[1] == a.TARGET_FRAMES + 1, "整组 + 尾部那一列都得留着"
+        assert len(times) == db.shape[1]
+        assert np.all(np.diff(times) > 0)
+        assert np.all(np.diff(freqs) > 0)
+
+    def test_reassign_survives_downsampling(self):
+        a = self._analyzer()
+        freqs, times, db = a.spectrogram_db(mode="reassign")
+
+        assert len(times) == db.shape[1]
+        assert np.all(np.diff(times) > 0)
+        assert db.dtype == np.float32
+
+    def test_multi_caps_columns_and_keeps_time_axis(self):
+        a = self._analyzer()
+        freqs, times, db = a.spectrogram_db(mode="multi")
+
+        n = int(a.duration * a.sample_rate)
+        hop = max(512, -(-n // a.TARGET_FRAMES))
+        assert db.shape[1] == 1 + n // hop
+        assert db.shape[1] <= a.TARGET_FRAMES, "多分辨率必须封顶在 TARGET_FRAMES 列"
+        assert np.allclose(np.diff(times), hop / a.sample_rate)
+        assert np.all(np.diff(freqs) > 0)
+
+
+class TestMultiMatchesSinglePassReference:
+    """分块 center=False 的实现要跟"整段 center=True"的参考实现逐列对齐。
+
+    只比中间列：librosa 的 center=True 头尾几列走的是它自己的 pre/post 快路径，
+    跟手算帧不一致（边界列本来就是图像边缘，不重要）。
+    """
+
+    def test_interior_columns_match(self):
+        import librosa
+        from spectra.backend._state import _stft_cache
+        from spectra.backend.spectrum import _amp_scale, _to_db
+
+        _stft_cache.clear()
+        sr, dur = 44100, 1.0
+        t = np.arange(int(sr * dur)) / sr
+        x = (0.2 * np.sin(2 * np.pi * 440 * t) + 0.1 * np.sin(2 * np.pi * 3000 * t)).astype(np.float32)
+        a = _make_analyzer_with_audio(x, sr)
+        a.filepath = None
+
+        grid = librosa.fft_frequencies(sr=sr, n_fft=8192)
+        hop = 512
+        acc = None
+        for n_fft, f_lo, f_hi in ((8192, 0.0, 320.0), (2048, 320.0, 2800.0), (512, 2800.0, sr / 2)):
+            S = librosa.stft(a.waveform, n_fft=n_fft, hop_length=hop,
+                             win_length=n_fft, window="hann", center=True)
+            freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
+            mask = (freqs >= f_lo) & (freqs <= f_hi)
+            bf = freqs[mask]
+            win = np.asarray(librosa.filters.get_window("hann", n_fft), dtype=np.float32)
+            scale = _amp_scale(win, n_fft, n_fft // 2 + 1)[mask].reshape(-1, 1)
+            rows = np.abs(S)[mask, :] * scale
+            idx = np.clip(np.searchsorted(bf, grid), 0, len(bf) - 1)
+            lo = np.clip(idx - 1, 0, len(bf) - 1)
+            nearest = np.where(np.abs(bf[lo] - grid) < np.abs(bf[idx] - grid), lo, idx)
+            inside = (grid >= f_lo) & (grid <= f_hi)
+            vals = rows[nearest, :] * inside[:, None]
+            acc = vals if acc is None else np.maximum(acc, vals)
+
+        ref = _to_db(acc, 1.0, "dbfs")
+        freqs, times, db = a.spectrogram_db(mode="multi")
+
+        assert db.shape == ref.shape
+        # 只比有信号的格子：底噪行本身就是 float32 舍入噪声（−180 dB 以下），
+        # 那些格子对图像没有意义。
+        inner_db = db[:, 16:-16]
+        inner_ref = ref[:, 16:-16]
+        sel = inner_ref > -100.0
+        assert sel.sum() > inner_ref.size * 0.05, "参考里应当有不少有信号的格子"
+        assert np.abs(inner_db[sel] - inner_ref[sel]).max() < 0.05

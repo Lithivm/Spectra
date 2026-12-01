@@ -51,6 +51,19 @@ def load_audio(filepath: str | Path) -> tuple[np.ndarray, int, str | None]:
     raise ValueError(f"无法加载文件: {filepath}")
 
 
+def _frame_to_channels(frame) -> np.ndarray:
+    """PyAV 音频帧 → (channels, samples)。
+
+    packed 格式（s16 / flt 等交织布局）的 ``to_ndarray()`` 是 ``(1, samples*channels)``，
+    不拆就会变成双倍长度的单声道；planar 格式（s16p / fltp）已经是 ``(channels, samples)``。
+    """
+    arr = frame.to_ndarray()
+    if frame.format.is_planar:
+        return arr if arr.ndim > 1 else arr[np.newaxis, :]
+    n_ch = getattr(frame.layout, "nb_channels", 0) or arr.shape[0]
+    return arr.reshape(-1, n_ch).T
+
+
 def _decode_with_av(filepath: Path) -> tuple[np.ndarray, int, str | None] | None:
     """使用 PyAV 解码音频到 float32 (channels, samples) 数组。"""
     try:
@@ -74,22 +87,26 @@ def _decode_with_av(filepath: Path) -> tuple[np.ndarray, int, str | None] | None
             source_format: str | None = None
 
             for frame in container.decode(stream):
-                arr = frame.to_ndarray()
+                arr = _frame_to_channels(frame)
                 if arr.dtype != np.float32:
-                    arr = arr.astype(np.float32)
                     fmt_name = frame.format.name
+                    arr = arr.astype(np.float32)                 # 复制后才可写
                     if source_format is None:
                         source_format = fmt_name
                     if not fmt_name.startswith(('flt', 'dbl')):
                         bits = max(1, frame.format.bits)
                         arr /= float(1 << (bits - 1))
 
-                # 从首帧确定通道数
+                # 从首帧确定通道数；后续帧不一致（罕见）只记日志并跳过
                 if n_channels == 0:
-                    n_channels = arr.shape[0] if arr.ndim > 1 else 1
+                    n_channels = arr.shape[0]
+                elif arr.shape[0] != n_channels:
+                    logger.debug("channel count changed mid-stream for %s: %d -> %d",
+                                 filepath, n_channels, arr.shape[0])
+                    continue
 
                 chunks.append(arr)
-                total_samples += arr.shape[1] if arr.ndim > 1 else arr.shape[0]
+                total_samples += arr.shape[1]
 
             if not chunks:
                 return None

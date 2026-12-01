@@ -34,18 +34,25 @@ def _amp_scale(win: np.ndarray, n_fft: int, n_freqs: int) -> np.ndarray:
 
 
 def _to_db(mag: np.ndarray, scale: np.ndarray, ref: str = "dbfs") -> np.ndarray:
-    """幅度 → dB。ref='dbfs'（默认，真 dBFS）或 ref='peak'（峰值归一化显示）。"""
+    """幅度 → dB。ref='dbfs'（默认，真 dBFS）或 ref='peak'（峰值归一化显示）。
+
+    全程原地运算：长文件的 dB 矩阵是 4097×16384 量级（268 MB），走
+    ``a / r → maximum → log10 → *20`` 的临时数组链会一次性多占 1 GB 以上。
+    """
     s = np.asarray(scale, dtype=np.float32)
     if mag.ndim > 1:
         s = s.reshape((-1,) + (1,) * (mag.ndim - 1))
-    a = mag.astype(np.float32) * s
+    a = np.multiply(mag, s, dtype=np.float32)      # 新数组，不动入参
     if ref == "peak":
         r = float(np.max(a)) if a.size else 0.0
-        if r <= 0.0:
+        if r <= 1e-12:
             r = 1.0
-    else:
-        r = 1.0
-    return (20.0 * np.log10(np.maximum(a / r, _TINY))).astype(np.float32)
+        if r != 1.0:
+            a /= r
+    np.maximum(a, _TINY, out=a)
+    np.log10(a, out=a)
+    a *= 20.0
+    return a
 
 
 class _SpectrumMixin:
@@ -180,7 +187,8 @@ class _SpectrumMixin:
             if tail < db.shape[1]:                       # 尾部不足一整组：不能丢
                 db_full = np.concatenate(
                     [db_full, db[:, tail:].max(axis=1, keepdims=True)], axis=1)
-                t_full = np.concatenate([t_full, times[tail:].mean(axis=1, keepdims=True)], axis=1)
+                # times 是 1-D（每列一个时间）——沿 axis=0 拼接，求均值时不带 axis
+                t_full = np.concatenate([t_full, times[tail:].mean(keepdims=True)], axis=0)
             result = (freqs, t_full.astype(np.float64), db_full)
 
         if cache_key:
@@ -343,54 +351,80 @@ class _SpectrumMixin:
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Three-band multi-resolution STFT on a uniform row grid.
 
-        Bands: low 0–320 Hz (n_fft 8192), mid 320–2800 Hz (2048), high 2800 Hz–Nyquist (512),
-        fixed hop 512. Each band's rows are placed on the finest band's grid (spacing
-        sr/8192 ≈ 5.86 Hz at 48 kHz) by nearest-row mapping; rows covered by two bands
-        (the crossfade regions) take the max across bands.
+        Bands: low 0–320 Hz (n_fft 8192), mid 320–2800 Hz (2048), high 2800 Hz–Nyquist (512).
+        Each band's rows are placed on the finest band's grid (spacing sr/8192 ≈ 5.86 Hz
+        at 48 kHz) by nearest-row mapping; rows covered by two bands (the crossfade
+        regions) take the max across bands.
 
         Why a grid instead of concatenated band rows: the concatenated version jumped
         backwards at band boundaries (`freqs` non-monotonic at rows 54 and 178 on a
         48 kHz file), so the Y axis and the cursor reported the wrong frequency for
         those rows; a plain grid keeps freqs strictly monotonic and needs no per-row
         LUT in the shader.
+
+        Hop: 512 for short files, widened (`ceil(n / TARGET_FRAMES)`) once one fixed-hop
+        pass would exceed TARGET_FRAMES columns — a 10-minute track at hop 512 is
+        4097 × 51700 floats (847 MB) and OOMed on 8 GB machines.
+
+        Memory: each band streams through the signal in 512-column blocks with
+        ``center=False`` on a pre-padded signal (the slice start is shifted by
+        ``pad - n_fft//2`` so every column keeps the window centre it would have had
+        under ``center=True``), folding into ``acc`` with a running max. Only the
+        (n_rows, n_cols) accumulator scales with track length.
         """
         import librosa
-        audio = self.waveform
+        audio = self.waveform.astype(np.float32, copy=False)
         sr = self.sample_rate
-        hop = 512
         nyq = sr / 2.0
         grid_n = 8192
         bands = ((8192, 0.0, 320.0), (2048, 320.0, 2800.0), (512, 2800.0, nyq))
 
+        n_samples = len(audio)
+        hop = max(512, -(-n_samples // self.TARGET_FRAMES))
+        n_cols = 1 + n_samples // hop
+
+        pad = grid_n // 2
+        mode = "reflect" if n_samples > pad else "constant"
+        padded = np.pad(audio, pad, mode=mode)
+
         grid = librosa.fft_frequencies(sr=sr, n_fft=grid_n)
-        acc: np.ndarray | None = None
+        acc = np.zeros((len(grid), n_cols), dtype=np.float32)
+        filled = False
+        block_cols = 512
 
         for n_fft, f_lo, f_hi in bands:
             f_hi = min(f_hi, nyq)
-            S = librosa.stft(audio, n_fft=n_fft, hop_length=hop,
-                             win_length=n_fft, window=window, center=True)
-            freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
-            mask = (freqs >= f_lo) & (freqs <= f_hi)
+            win = np.asarray(librosa.filters.get_window(window, n_fft), dtype=np.float32)
+            scale = _amp_scale(win, n_fft, n_fft // 2 + 1).reshape(-1, 1)
+            bf = np.fft.rfftfreq(n_fft, 1.0 / sr)
+            mask = (bf >= f_lo) & (bf <= f_hi)
             if not np.any(mask):
                 continue
-            bf = freqs[mask]
-            win_arr = np.asarray(librosa.filters.get_window(window, n_fft), dtype=np.float32)
-            scale = _amp_scale(win_arr, n_fft, n_fft // 2 + 1).reshape(-1, 1)
-            amp = np.abs(S) * scale                                # 真满刻度幅度
-            band_rows = amp[mask, :]
+            band_f = bf[mask]
             # 每个 grid 行取本频段内最近的行（重叠区跨频段取 max）
-            idx = np.clip(np.searchsorted(bf, grid), 0, len(bf) - 1)
-            lo = np.clip(idx - 1, 0, len(bf) - 1)
-            nearest = np.where(np.abs(bf[lo] - grid) < np.abs(bf[idx] - grid), lo, idx)
-            inside = (grid >= f_lo) & (grid <= f_hi)
-            vals = band_rows[nearest, :]
-            acc = vals if acc is None else np.maximum(acc, vals * inside[:, None])
+            idx = np.clip(np.searchsorted(band_f, grid), 0, len(band_f) - 1)
+            lo = np.clip(idx - 1, 0, len(band_f) - 1)
+            nearest = np.where(np.abs(band_f[lo] - grid) < np.abs(band_f[idx] - grid), lo, idx)
+            rows = np.nonzero((grid >= f_lo) & (grid <= f_hi))[0]
+            r0, r1 = int(rows[0]), int(rows[-1]) + 1
+            row_map = nearest[r0:r1]                      # 网格行 → 频段内行号
+            band_scale = scale[mask]
 
-        if acc is None:
+            for c0 in range(0, n_cols, block_cols):
+                c1 = min(c0 + block_cols, n_cols)
+                start = c0 * hop + pad - n_fft // 2
+                seg = padded[start: start + (c1 - c0 - 1) * hop + n_fft]
+                S = librosa.stft(seg, n_fft=n_fft, hop_length=hop, win_length=n_fft,
+                                 window=win, center=False)
+                mapped = (np.abs(S[mask]) * band_scale)[row_map]
+                np.maximum(acc[r0:r1, c0:c1], mapped, out=acc[r0:r1, c0:c1])
+            filled = True
+
+        if not filled:
             raise RuntimeError("Multi-resolution STFT produced no bands")
-        db = _to_db(acc, 1.0, ref)
-        times = librosa.frames_to_time(np.arange(db.shape[1]), sr=sr, hop_length=hop)
-        return grid.astype(np.float64), times, db.astype(np.float32)
+        db = _to_db(acc, 1.0, ref)                     # 已是 float32
+        times = (np.arange(n_cols) * hop / sr).astype(np.float64)
+        return grid.astype(np.float64), times, db
 
     # ------------------------------------------------------------------
     # Reassigned Spectrogram (iZotope RX style)
@@ -431,7 +465,8 @@ class _SpectrumMixin:
         D = librosa.stft(audio, n_fft=n_fft, hop_length=hop, window=gprime, center=True)
         C = librosa.stft(audio, n_fft=n_fft, hop_length=hop, window=win * ramp, center=True)
 
-        sq = np.abs(X).astype(np.float64) ** 2
+        sq = np.abs(X).astype(np.float64)
+        np.square(sq, out=sq)                         # 原地平方，省一份 2×n_freqs×n_frames 临时
         sq_safe = sq + np.finfo(np.float64).eps
         n_freqs, n_frames = X.shape
         freqs_base = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
@@ -439,11 +474,13 @@ class _SpectrumMixin:
         f_hat = freqs_base[:, None] - (np.imag(D * np.conj(X)) / sq_safe) * sr / (2.0 * np.pi)
         t_hat = (np.arange(n_frames)[None, :] * hop + np.real(C * np.conj(X)) / sq_safe) / sr
 
-        f_hat = np.clip(f_hat, freqs_base[0], freqs_base[-1])
-        t_hat = np.clip(t_hat, 0.0, (n_frames - 1) * hop / sr)
+        np.clip(f_hat, freqs_base[0], freqs_base[-1], out=f_hat)
+        np.clip(t_hat, 0.0, (n_frames - 1) * hop / sr, out=t_hat)
 
         f_idx = np.searchsorted(freqs_base, f_hat.ravel()).clip(0, n_freqs - 1).reshape(n_freqs, n_frames)
-        t_idx = np.rint(t_hat * sr / hop).astype(np.intp).clip(0, n_frames - 1)
+        t_hat *= sr / hop                              # 以下不再用 t_hat 的原值
+        np.rint(t_hat, out=t_hat)
+        t_idx = t_hat.astype(np.intp).clip(0, n_frames - 1)
 
         flat = (f_idx.ravel() * n_frames + t_idx.ravel()).astype(np.intp)
         n_total = n_freqs * n_frames
@@ -452,9 +489,9 @@ class _SpectrumMixin:
         cnt = np.bincount(flat, minlength=n_total).reshape(n_freqs, n_frames)
         acc = acc / np.maximum(cnt, 1.0)
 
-        db = _to_db(acc, _amp_scale(win, n_fft, n_freqs), ref)
+        db = _to_db(acc, _amp_scale(win, n_fft, n_freqs), ref)     # 已是 float32
         times = (np.arange(n_frames) * hop / sr).astype(np.float64)
-        return freqs_base.astype(np.float64), times, db.astype(np.float32)
+        return freqs_base.astype(np.float64), times, db
 
     # ------------------------------------------------------------------
     # Mel Spectrogram
