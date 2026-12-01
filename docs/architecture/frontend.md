@@ -3,6 +3,25 @@
 `src/spectra/frontend/`。UI 只通过 `spectra.backend.core.AudioAnalyzer` 和
 `backend.output_devices` 数据层跟后端打交道。
 
+| 模块 | 职责 | 备注 |
+| --- | --- | --- |
+| `main_window.py` | `MainWindow`：装配 + 信号接线 | 只做"把两边接起来"，构造细节在各 mixin |
+| `workers.py` | 7 个 QThread + `safe_slot` / `_start_worker` / `_RUNNING_WORKERS` | 唯一能原生崩溃的区域，独立模块便于单测 |
+| `toolbar.py` | `ToolbarMixin`：品牌区、控件、快捷键、状态栏 + 三个 QSS 工厂 | 属性契约 = 方法里赋值的 `self._*` |
+| `output_channel.py` | `OutputChannelMixin`：展开列表、行文案缩字、状态栏栏位、启动探测 | 同上 |
+| `window_chrome.py` | `_RootWidget` / `_TitleBarCard` / `_card` / `_shadow` / `unique_name` | 纯 Qt 几何，零应用状态 |
+| `slider.py` | `_PlaybackSlider` | 自绘，只吃 value range + 可见窗口 |
+| `spectrogram_widget.py` | `SpectrogramGLWidget`：纹理、着色器、LUT、流式上传 | 渲染与 GL 状态 |
+| `axes.py` | Y/X 轴、dB 色条 | 纯 QPainter，view 窗口走参数 |
+| `view_state.py` | 缩放窗口、像素↔频率/时间、dB 采样 | **纯函数，零 Qt**，可直接单测 |
+| `playback_engine.py` | sounddevice 输出、通道切换、直通/回退 | 见下节 |
+| `metadata_panel.py` | 右侧元数据面板 | 用引用列表重译，不遍历布局树 |
+| `anim.py` / `icons.py` / `styles.py` / `lang.py` | 动效 / SVG 图标 / 设计 token / i18n | 全局单源 |
+
+mixin 的代价是属性耦合：`ToolbarMixin` / `OutputChannelMixin` 不持有状态，只在方法里
+读写宿主窗口的 `self._*`。每个 mixin 的模块 docstring 列出了它依赖的属性 —— 加字段时
+同步更新那份清单，别让契约只活在代码里。
+
 ## 组件树
 
 ```
@@ -71,11 +90,12 @@ MainWindow (QMainWindow, FramelessWindowHint)
 
 ## worker 生命周期
 
-所有 worker 都在 `main_window.py` 里，经 `_start_worker(worker, owner)` 启动：
+所有 worker 都在 `workers.py` 里，经 `_start_worker(worker, owner)` 启动：
 
 - wrapper 钉在模块级 `_RUNNING_WORKERS` 直到 `finished`；窗口 `destroyed` 时 `_shutdown_worker` 中断 + `wait(2000)`。
 - 为什么：wrapper 被 GC 时线程还在跑 → sip 析构运行中的 QThread = UB → 原生崩溃。CI 上表现为 `Windows fatal exception: access violation`，栈顶落在 `app.processEvents()`（GC 由事件循环里的分配触发，所以看着不像 GC）。
 - `tests/test_worker_lifetime.py` 钉这个时序（慢 preload worker + 强制 GC + 断言线程被收尾）。
+- 信号**不要**命名 `finished` / `result` 这类与 QThread 或 Qt 内建重名的名字。
 - worker 上的自定义信号**不要**叫 `finished` —— 会遮蔽 `QThread.finished`，回收 lambda 收错参数、僵尸 worker 永不释放（还滞留着整份解码音频）。
 
 ## 动画 — `anim.py`

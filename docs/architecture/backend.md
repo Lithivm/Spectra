@@ -24,7 +24,7 @@ load_audio(path) -> (data: (channels, samples) float32, sample_rate, source_form
 
 - 主路径 PyAV：按帧解码、目标数组预分配、逐块拷贝（不用 `concatenate` 的临时拷贝）。
 - **packed vs planar**：PyAV 的 `frame.to_ndarray()` 对 packed 格式（`s16` / `flt` 这类交织布局，所有 PCM 格式都这样）返回 `(1, samples*channels)`，planar 格式（`s16p` / `fltp`）才是 `(channels, samples)`。`_frame_to_channels()` 按 `frame.format.is_planar` 分流，packed 走 `reshape(-1, ch).T`。不拆就会解成双倍长度的单声道（`tests/test_load.py` 钉死）。声道数由帧布局决定，中途变化只记日志并跳过该帧。
-- PyAV 失败 → `ffprobe` 探参数 + `ffmpeg -f f32le pipe:1` 子进程兜底，`source_format` 返回 `None`。
+- PyAV 失败 → `ffprobe` 探参数 + `ffmpeg -f f32le pipe:1` 子进程兜底；`source_format` 取 ffprobe 的 `sample_fmt`（探测失败才是 `None`）。这条兜底路径由 `tests/test_load_fallback.py` 用假 `subprocess.run` 覆盖，不需要装 ffmpeg。
 - `source_format` = 首帧 `frame.format.name`，只对非 float32 帧记录（float 源没有量化步长可算，削波走 0.9999 门限）；削波判定靠它算 LSB。
 - 支持：FLAC / OPUS / WAV / MP3 / M4A / AAC / WMA / APE / OGG / TTA / AIFF（`SUPPORTED_EXTENSIONS`）。
 

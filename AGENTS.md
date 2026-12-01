@@ -25,6 +25,7 @@ pyinstaller spectra.spec          # 打包，见 docs/architecture/build.md
 6. **文案 / 颜色 / 图标**：分别走 `lang.t("中文", "English")`、`styles` 的 token、`icons.render_icon()`。widget 里不写死。
 7. **重量级库延迟导入**：模块顶层只许 numpy；librosa / pyfftw / pyloudnorm / scipy.signal 在函数内导入（原因见 `docs/architecture/build.md` 的启动耗时）。
 8. **播放位置存秒**：换通道/采样率时按秒折帧，不存帧号。
+9. **测试素材现场生成**：`tests/conftest.py` 的 `audio_path` / `tagged_audio_path` 写临时文件，仓库不放二进制 fixture。"只在极值才走"的分支靠调小常量逼出来（`TARGET_FRAMES`、`block_cols`），别造长素材。
 
 ## 参考文档
 
