@@ -220,3 +220,70 @@ class TestSampleDb:
     def test_empty_matrix_returns_floor(self):
         assert view_state.sample_db(None, None, 1.0, 0.0, 100.0) == -120.0
         assert view_state.sample_db(np.zeros((0, 0), dtype=np.float32), None, 1.0, 0.0, 100.0) == -120.0
+
+
+# ── 时间轴降采样：两条路径同一口径 ─────────────────────────────────────
+
+class TestDownsampleColumns:
+    """分组口径以前有两份实现（批量 floor+尾组 / 流式 floor+1），因子不同 →
+    同一文件在两条路径上时间分辨率不同。现在共用 downsample_factor。"""
+
+    def test_factor_is_one_below_target(self):
+        from spectra.backend._state import downsample_factor
+        assert downsample_factor(100, 128) == 1
+        assert downsample_factor(128, 128) == 1
+
+    def test_slightly_over_target_keeps_full_resolution(self):
+        """target+1 列这种"只是略微超"的情形不分组 —— 否则白砍一半分辨率。"""
+        from spectra.backend._state import downsample_factor
+        assert downsample_factor(129, 128) == 1
+        assert downsample_factor(173, 128) == 1
+        assert downsample_factor(256, 128) == 1
+
+    def test_groups_only_past_twice_the_target(self):
+        """超过 2×target 才分组，且 ceil 保证不丢尾组。"""
+        from spectra.backend._state import downsample_factor
+        assert downsample_factor(257, 128) == 3      # ceil(257/128)
+        assert downsample_factor(5 * 128, 128) == 5
+        assert downsample_factor(129 * 10, 128) == 11
+
+    def test_identity_when_under_target(self):
+        from spectra.backend._state import downsample_columns
+        db = np.arange(12, dtype=np.float32).reshape(2, 6)
+        times = np.arange(6, dtype=np.float64)
+
+        out_db, out_times = downsample_columns(db, times, 128)
+
+        assert out_db is db and out_times is times
+
+    def test_group_max_and_mean_time(self):
+        from spectra.backend._state import downsample_columns
+        db = np.array([[1.0, 5.0, 3.0, 2.0, 7.0, 0.0]], dtype=np.float32)
+        times = np.array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
+
+        out_db, out_times = downsample_columns(db, times, 2)   # 6 > 2*2 → factor=3
+
+        assert out_db.tolist() == [[5.0, 7.0]]
+        assert out_times.tolist() == [1.0, 4.0]
+
+    def test_tail_group_is_kept(self):
+        """尾组不足一组也要单独成列 —— 丢尾巴就是丢最后一段声音。"""
+        from spectra.backend._state import downsample_columns
+        db = np.array([[1.0, 2.0, 3.0, 4.0, 9.0]], dtype=np.float32)
+        times = np.array([0.0, 1.0, 2.0, 3.0, 4.0])
+
+        out_db, out_times = downsample_columns(db, times, 2)   # 5 > 2*2 → factor=ceil(5/2)=3
+
+        assert out_db.tolist() == [[3.0, 9.0]]          # [1,2,3]→3，[4,9]→9（尾组）
+        assert out_times.tolist() == [1.0, 3.5]
+
+    def test_output_column_count_matches_factor(self):
+        from spectra.backend._state import downsample_columns, downsample_factor
+        for raw in (5, 7, 16, 17, 100, 173):
+            db = np.zeros((3, raw), dtype=np.float32)
+            times = np.arange(raw, dtype=np.float64)
+            target = 8
+            factor = downsample_factor(raw, target)
+            out_db, out_times = downsample_columns(db, times, target)
+            assert out_db.shape[1] == -(-raw // factor)
+            assert len(out_times) == out_db.shape[1]

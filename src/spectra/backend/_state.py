@@ -87,6 +87,43 @@ _MAX_STFT_CACHE = 8
 
 
 # ---------------------------------------------------------------------------
+# Time-axis downsampling (shared by the batch and streaming paths)
+# ---------------------------------------------------------------------------
+
+def downsample_factor(raw_cols: int, target_max: int) -> int:
+    """分组因子（1 = 不分组）。两条路径共用，保证同一文件时间分辨率一致。
+
+    判据是内存而不是"列数必须 ≤ target"：分组会按比例丢掉时间分辨率，所以只在
+    列数超过 ``2 × target`` 时才分组。自适应 hop 的文件通常会落到
+    ``target + 1`` 列（4 分钟 / n_fft=2048 → 16409 列），差这一列就砍半分辨率
+    没有收益；而 hop 被 n_fft 卡住的长文件（十几分钟以上）列数会线性增长，那时
+    分组才是必需。
+
+    选 ceil 而不是 floor 是为了不丢数据：floor 会让"尾组"退化成把剩余几千列压成
+    一列（早期实现就这样，12.7 分钟以上的 standard 会把最后几分钟糊成一条）。
+    """
+    if target_max <= 0 or raw_cols <= 2 * target_max:
+        return 1
+    return -(-raw_cols // target_max)          # ceil
+
+
+def downsample_columns(db: np.ndarray, times: np.ndarray, target_max: int):
+    """整组取 max、时间取组内均值；尾组不足一组也单独成列（不丢数据）。
+
+    与流式路径的 :func:`_max_reduce_with_carry` 同一语义（同一 factor、同一
+    「整组 max」），区别只是这里拿到的是整段矩阵，可以直接用 reduceat 分组。
+    """
+    factor = downsample_factor(db.shape[1], target_max)
+    if factor == 1:
+        return db, times
+    edges = np.arange(0, db.shape[1], factor, dtype=np.intp)
+    out_db = np.maximum.reduceat(db, edges, axis=1).astype(np.float32, copy=False)
+    sums = np.add.reduceat(times, edges)
+    counts = np.diff(np.append(edges, len(times)))
+    return out_db, (sums / counts).astype(np.float64)
+
+
+# ---------------------------------------------------------------------------
 # Streaming helper
 # ---------------------------------------------------------------------------
 def _max_reduce_with_carry(block, factor, carry):

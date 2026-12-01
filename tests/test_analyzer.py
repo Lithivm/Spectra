@@ -713,7 +713,8 @@ class TestStreamingGrouping:
         hop = a._resolve_hop(n_fft, None)
         padded = np.pad(x, n_fft // 2, mode="reflect")
         raw = 1 + (len(padded) - n_fft) // hop
-        ds = raw // a.TARGET_FRAMES + 1
+        from spectra.backend._state import downsample_factor
+        ds = downsample_factor(raw, a.TARGET_FRAMES)
         win = get_window("hann", n_fft, fftbins=True)
         scale = _amp_scale(win, n_fft, n_freqs)
         cols = np.stack([_to_db(np.abs(np.fft.rfft(padded[c * hop:c * hop + n_fft] * win))
@@ -748,13 +749,19 @@ class TestLongFilePaths:
         a.TARGET_FRAMES = cls.SMALL
         return a
 
-    def test_standard_keeps_downsampled_tail(self):
+    def test_standard_caps_columns_and_keeps_tail(self):
+        """口径：因子 = ceil(raw/TARGET)，尾组不足一组也单独成列（不丢数据）。"""
         a = self._analyzer()
         freqs, times, db = a.spectrogram_db(n_fft=512)
 
-        assert db.shape[1] == a.TARGET_FRAMES + 1, "整组 + 尾部那一列都得留着"
+        from spectra.backend._state import downsample_factor
+        hop = a._resolve_hop(512, None)
+        raw = 1 + int(a.duration * a.sample_rate) // hop
+        factor = downsample_factor(raw, a.TARGET_FRAMES)
+        assert db.shape[1] == -(-raw // factor), "尾组必须保留（ceil 覆盖全部原始列）"
+        assert factor == 1 or db.shape[1] <= a.TARGET_FRAMES
         assert len(times) == db.shape[1]
-        assert np.all(np.diff(times) > 0)
+        assert np.all(np.diff(times) > 0), "分组后时间轴仍要严格递增"
         assert np.all(np.diff(freqs) > 0)
 
     def test_reassign_survives_downsampling(self):

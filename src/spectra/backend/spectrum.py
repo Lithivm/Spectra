@@ -8,8 +8,10 @@ from ._state import (
     _stft_cache,
     _stft_lock,
     _MAX_STFT_CACHE,
-    _max_reduce_with_carry,
     _ensure_wisdom,
+    _max_reduce_with_carry,
+    downsample_columns,
+    downsample_factor,
 )
 
 
@@ -174,22 +176,11 @@ class _SpectrumMixin:
             freqs, times, S = self.stft(n_fft, hop, win_length, window)
             result = (freqs, times, _to_db(np.abs(S), scale, ref))
 
-        # ── Downsample time axis (only if adaptive hop overshot target) ──
+        # ── Downsample the time axis (only if the hop overshot the target) ──
         freqs, times, db = result
         if db.shape[1] > self.TARGET_FRAMES:
-            chunk = db.shape[1] // self.TARGET_FRAMES
-            n_full = self.TARGET_FRAMES
-            db_full = db[:, :chunk * n_full].reshape(
-                db.shape[0], n_full, chunk
-            ).max(axis=2)
-            t_full = times[:chunk * n_full].reshape(n_full, chunk).mean(axis=1)
-            tail = chunk * n_full
-            if tail < db.shape[1]:                       # 尾部不足一整组：不能丢
-                db_full = np.concatenate(
-                    [db_full, db[:, tail:].max(axis=1, keepdims=True)], axis=1)
-                # times 是 1-D（每列一个时间）——沿 axis=0 拼接，求均值时不带 axis
-                t_full = np.concatenate([t_full, times[tail:].mean(keepdims=True)], axis=0)
-            result = (freqs, t_full.astype(np.float64), db_full)
+            db, times = downsample_columns(db, times, self.TARGET_FRAMES)
+            result = (freqs, times, db)
 
         if cache_key:
             with _stft_lock:
@@ -249,10 +240,8 @@ class _SpectrumMixin:
             return None
 
         # ── Downsample factor (keep output cols ≤ TARGET_FRAMES) ──
-        downsample = 1
-        if raw_cols > self.TARGET_FRAMES:
-            downsample = raw_cols // self.TARGET_FRAMES + 1
-        total_cols = (raw_cols + downsample - 1) // downsample
+        downsample = downsample_factor(raw_cols, self.TARGET_FRAMES)
+        total_cols = -(-raw_cols // downsample)
 
         freqs = np.fft.rfftfreq(n_fft, 1.0 / sr).astype(np.float64)
 
