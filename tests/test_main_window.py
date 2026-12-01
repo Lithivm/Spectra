@@ -430,8 +430,8 @@ def by_mode(mode):
 
 class TestOutputSelection:
     def _window(self, app, monkeypatch, settings=None, engine=None):
-        from spectra.frontend import main_window as mwmod
-        monkeypatch.setattr(mwmod, "_ProbeWorker", _SyncProbeWorker)
+        import spectra.frontend.output_channel as ocmod
+        monkeypatch.setattr(ocmod, "_ProbeWorker", _SyncProbeWorker)
         eng = engine or FakeEngine()
         mw = _build_main_window(app, settings=settings or FakeSettings(), engine=eng, show=False)
         return mw, eng
@@ -515,11 +515,11 @@ class TestOutputSelection:
 
     def test_output_box_is_fixed_size(self, app, monkeypatch):
         """固定尺寸 —— 文案变短不能把框缩掉（宽度跳会顶开后面的控件）。"""
-        from spectra.frontend import main_window as mwmod
+        from spectra.frontend.styles import BTN_H
         target = by_mode("exclusive")
         mw, eng = self._window(app, monkeypatch, FakeSettings({"output_channel": target.key}))
         size = (mw._output_btn.width(), mw._output_btn.height())
-        assert size == (mw._OUTPUT_BTN_W, mwmod.BTN_H)
+        assert size == (mw._OUTPUT_BTN_W, BTN_H)
         # 换成长文案的通道、再换回短文案，尺寸不变
         mw._apply_output(ChannelCapability(channel=by_mode("system"), ok=True, dtype="float32", probed=False))
         assert (mw._output_btn.width(), mw._output_btn.height()) == size

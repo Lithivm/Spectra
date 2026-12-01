@@ -7,7 +7,7 @@ Rendering to QPixmap keeps PyInstaller packaging trivial (no data files).
 from __future__ import annotations
 
 from PyQt6.QtCore import QByteArray, Qt
-from PyQt6.QtGui import QIcon, QImage, QPainter, QPixmap
+from PyQt6.QtGui import QGuiApplication, QIcon, QImage, QPainter, QPixmap
 from PyQt6.QtSvg import QSvgRenderer
 
 # 24x24 viewBox templates — fill/stroke color injected via .format(c=...)
@@ -79,3 +79,13 @@ def render_icon(name: str, size: int = 16, color: str = "#F0EDE8", dpr: float = 
     if dpr != 1.0:
         pm.setDevicePixelRatio(dpr)
     return QIcon(pm)
+
+
+def icon_dpr() -> float:
+    """Device pixel ratio for icon rendering.
+
+    Screen dpr is available from app start; a widget's own dpr can still be
+    1.0 before the window is first shown, so icons render at screen scale.
+    """
+    screen = QGuiApplication.primaryScreen()
+    return screen.devicePixelRatio() if screen else 1.0

@@ -14,7 +14,8 @@ import pytest
 from PyQt6.QtWidgets import QApplication
 
 from spectra.frontend import main_window as mwmod
-from spectra.frontend.main_window import MainWindow, _RUNNING_WORKERS
+from spectra.frontend.main_window import MainWindow
+from spectra.frontend.workers import _RUNNING_WORKERS
 
 
 @pytest.fixture(scope="module")

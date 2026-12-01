@@ -61,3 +61,4 @@ CORNER_SM = 6    # buttons / combos / rows
 CORNER_MD = 8    # floating chips / progress labels
 CORNER_LG = 12   # cards / dialogs
 SIDE = 36        # Y-axis width == colorbar width (single alignment constant)
+BTN_H = 32       # unified toolbar control height
