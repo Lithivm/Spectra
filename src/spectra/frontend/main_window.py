@@ -37,7 +37,8 @@ from spectra.backend.output_devices import OutputChannel
 
 logger = logging.getLogger(__name__)
 from spectra.frontend.metadata_panel import MetadataPanel
-from spectra.frontend.spectrogram_widget import SpectrogramGLWidget, _YAxisWidget, _XAxisWidget, _ColorBarWidget
+from spectra.frontend.axes import _ColorBarWidget, _XAxisWidget, _YAxisWidget
+from spectra.frontend.spectrogram_widget import SpectrogramGLWidget
 from spectra.frontend.waveform_widget import WaveformWidget
 from spectra.frontend.styles import (
     BG_BASE, BG_SURFACE, BG_RAISED, BG_CANVAS,

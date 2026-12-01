@@ -15,6 +15,8 @@ SHADER = (Path(__file__).resolve().parent.parent
           / "src" / "spectra" / "frontend" / "shaders" / "spectrogram.frag")
 WIDGET = (Path(__file__).resolve().parent.parent
           / "src" / "spectra" / "frontend" / "spectrogram_widget.py")
+VIEW_STATE = (Path(__file__).resolve().parent.parent
+              / "src" / "spectra" / "frontend" / "view_state.py")
 
 
 def glsl_mel(f):
@@ -77,10 +79,14 @@ class TestConventionAgreement:
         assert "200.0 / 3.0" in text and "log(6.4) / 27.0" in text
 
     def test_widget_labels_use_the_same_convention(self):
-        # The Y-axis labels/cursor must go through scales, not a second mel formula.
-        text = WIDGET.read_text(encoding="utf-8")
-        assert "librosa.hz_to_mel" not in text
-        assert "scales.mel_frac" in text and "scales.mel_to_hz" in text
+        # Y 轴刻线（widget）与 cursor 读数（view_state）都必须走 scales，
+        # 不能再有第二套 mel 公式。
+        labels = WIDGET.read_text(encoding="utf-8")
+        cursor = VIEW_STATE.read_text(encoding="utf-8")
+        assert "librosa.hz_to_mel" not in labels
+        assert "librosa.hz_to_mel" not in cursor
+        assert "scales.mel_frac" in labels                 # 刻线位置
+        assert "scales.hz_to_mel" in cursor and "scales.mel_to_hz" in cursor   # cursor 反解
 
     def test_pixel_position_agrees_with_glsl_mirror(self):
         from spectra.backend import scales
