@@ -9,7 +9,7 @@
 | `workers.py` | 7 个 QThread + `safe_slot` / `_start_worker` / `_RUNNING_WORKERS` | 唯一能原生崩溃的区域，独立模块便于单测 |
 | `toolbar.py` | `ToolbarMixin`：品牌区、控件、快捷键、状态栏 + 三个 QSS 工厂 | 属性契约 = 方法里赋值的 `self._*` |
 | `output_channel.py` | `OutputChannelMixin`：展开列表、行文案缩字、状态栏栏位、启动探测 | 同上 |
-| `window_chrome.py` | `_RootWidget` / `_TitleBarCard` / `_card` / `_shadow` / `unique_name` | 纯 Qt 几何，零应用状态 |
+| `window_chrome.py` | `_RootWidget` / `_TitleBarCard` / `_StatusBar` / `FramelessInteractor` / `_card` / `unique_name` | 纯 Qt 几何，零应用状态 |
 | `slider.py` | `_PlaybackSlider` | 自绘，只吃 value range + 可见窗口 |
 | `spectrogram_widget.py` | `SpectrogramGLWidget`：纹理、着色器、LUT、流式上传 | 渲染与 GL 状态 |
 | `axes.py` | Y/X 轴、dB 色条 | 纯 QPainter，view 窗口走参数 |
@@ -149,7 +149,11 @@ MainWindow (QMainWindow, FramelessWindowHint)
 
 ## 无边框窗口与图标
 
-- `_RootWidget` 留 8 px 边缘热区 → `windowHandle().startSystemResize(edges)`；`_TitleBarCard` 空白处拖拽移窗、双击最大化/还原。
+- **拖拽 / 缩放全部自绘**（`FramelessInteractor`）：边缘判定（`edges_at`）、光标形态（`cursor_for`）、`setGeometry` 都由自己算。不要改回 `startSystemResize()` —— `FramelessWindowHint` 在 Windows 上落地成 `WS_POPUP`，没有 `WS_THICKFRAME`，系统既不画尺寸光标也不接 `SC_SIZE`，那个调用成功但什么都不会发生（表现：拖不动、缩不了、光标不变形）。
+- 铺到窗口边缘的控件都要转发按下/移动（`_RootWidget`、`_TitleBarCard`、`_StatusBar`）—— 否则那条边就缩不动。**用子类，不要 `installEventFilter(窗口)`**：PyQt 会为能回调而保住 watcher，窗口 C++ 对象永不析构 → `destroyed` 不触发 → `_shutdown_worker` 失效、线程比窗口活得久（`tests/test_worker_lifetime.py` 会红）。
+- 缩放几何用「起点差量」+ `setGeometry`，不要混用 `frameGeometry()` 与 `geometry()`；拖左/上边时对边要贴着原边界（被 `minimumSize` 钳住也一样）。
+- **工具栏紧凑模式**：卡片可用宽（`min(自身, 父容器)`，不能用自身宽 —— 溢出时 Qt 会把卡片撑到自身最小宽度，这个"假宽"会让阈值判定振荡到死循环）低于 `COMPACT_ENTER` 就隐藏字段名标签与分隔线、下拉收窄；高于 `COMPACT_LEAVE` 恢复。阈值是静态常量，**不要运行时自校准**：那需要在 `resizeEvent` 里读 `minimumSizeHint()`，而 Qt 在布局激活中调它是原地死锁（`show()` 永不返回）。
+- `MIN_WINDOW_W = 1112` 是紧凑模式的实测地板（`tests/test_window_chrome.py` 断言「缩得到且工具栏不溢出」）。显式 `setMinimumSize` 会覆盖布局的 `minimumSizeHint`（后者约 1332），所以这个数字必须实测，不能拍脑袋。
 - 窗口控制按钮（—/□/×）在 toolbar 尾部；Win11 圆角经 ctypes `DwmSetWindowAttribute`（`showEvent`，失败静默回退）。
 - 快捷键：Ctrl+O 打开、Space 播放/暂停（焦点在按钮/下拉框时跳过）、Ctrl+S 保存 PNG；tooltip 带提示。
 - `icons.py`：内联 SVG 模板 + `render_icon(name, size, color, dpr=1.0)`（QSvgRenderer → QImage 物理像素栅格化 → QPixmap 盖 dpr 戳 → QIcon），HiDPI 下不糊。dpr 取屏幕级 `_icon_dpr()`（widget 未 show 前自身 dpr 不可靠）。
