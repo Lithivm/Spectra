@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import atexit
 import os
-import sys
 import threading
 from collections import OrderedDict
 
@@ -47,17 +46,6 @@ def _ensure_wisdom() -> None:
                 _wisdom_dirty = True   # mark so flush knows wisdom is populated
         except Exception:
             pass
-
-        if not _wisdom_loaded:
-            try:
-                _bundled = os.path.join(sys._MEIPASS, 'analyzer', 'fftw_wisdom.pkl')
-                if os.path.exists(_bundled):
-                    with open(_bundled, "rb") as f:
-                        pyfftw.import_wisdom(pickle.load(f))
-                    import shutil
-                    shutil.copy2(_bundled, _wisdom_path)
-            except Exception:
-                pass
 
         _wisdom_loaded = True
 

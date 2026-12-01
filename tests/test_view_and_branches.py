@@ -287,3 +287,39 @@ class TestDownsampleColumns:
             out_db, out_times = downsample_columns(db, times, target)
             assert out_db.shape[1] == -(-raw // factor)
             assert len(out_times) == out_db.shape[1]
+
+
+# ── FFTW wisdom 落盘（只在进程退出时跑，之前完全没测） ────────────────
+
+class TestWisdomFlush:
+    def test_no_write_when_not_dirty(self, tmp_path, monkeypatch):
+        from spectra.backend import _state
+        target = tmp_path / "wisdom.pkl"
+        monkeypatch.setattr(_state, "_wisdom_path", str(target))
+        monkeypatch.setattr(_state, "_wisdom_dirty", False)
+
+        _state._flush_wisdom()
+
+        assert not target.exists()
+
+    def test_writes_and_clears_dirty_flag(self, tmp_path, monkeypatch):
+        pytest.importorskip("pyfftw")
+        from spectra.backend import _state
+        target = tmp_path / "wisdom.pkl"
+        monkeypatch.setattr(_state, "_wisdom_path", str(target))
+        monkeypatch.setattr(_state, "_wisdom_dirty", True)
+
+        _state._flush_wisdom()
+
+        assert target.exists() and target.stat().st_size > 0
+        assert _state._wisdom_dirty is False
+
+    def test_survives_unwritable_path(self, tmp_path, monkeypatch):
+        """wisdom 写不下去只是变慢，不能让 atexit 抛异常。"""
+        from spectra.backend import _state
+        monkeypatch.setattr(_state, "_wisdom_path", str(tmp_path / "no_dir" / "w.pkl"))
+        monkeypatch.setattr(_state, "_wisdom_dirty", True)
+
+        _state._flush_wisdom()          # 目录不存在 → 内部吞掉异常
+
+        assert _state._wisdom_dirty is False
