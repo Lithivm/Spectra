@@ -33,7 +33,8 @@
 ## CI — `.github/workflows/`
 
 - `test`（windows-latest, Python 3.10）：`pip install -e ".[dev]"`（走 pyproject 的版本约束）后 `QT_QPA_PLATFORM=offscreen PYTHONPATH=src pytest tests/ -v`。
-- `deps-min`（独立 workflow，每周一 + 手动）：装**下限**版本跑全量测试。不挂每个 PR —— 下界失败意味着"该升下界"，不是"这个 PR 坏了"。
+- `deps-min`（独立 workflow，**手动触发**）：装**下限**版本跑全量测试。只在升级依赖或有人报旧版本装不上时点一次。
+- `dependabot`（`.github/dependabot.yml`，每周）：有新版本就开 PR，CI 在 PR 上验。大版本更新被 ignore —— librosa 1.0 / av 大版本这类必须人工对拍。
 - `lint`（ubuntu-latest）：`ruff check --select=E,F,W --ignore=E501,E402,F405,F403 .`。
 - 测试文件：`test_analyzer.py`（算法）、`test_main_window.py`（UI slot）、`test_playback.py`（播放引擎）、`test_output_devices.py`（通道数据层，脱机）、`test_scales.py`（mel 常量）、`test_worker_lifetime.py`（worker 收尾时序）、`test_load.py` + `test_load_fallback.py`（解码契约与 ffmpeg 兜底）、`test_metadata.py`（标签映射）、`test_core_load.py`（门面集成）、`test_view_and_branches.py`（视图数学与极值分支）、`test_anim.py`（动效语义）。
 - **仓库不放音频素材**：`tests/conftest.py` 的 `audio_path` / `tagged_audio_path` 现场写临时文件（声道数、subtype、任意声道数组都可指定）。
@@ -48,7 +49,7 @@
 
 ## 依赖策略
 
-`pyproject.toml` 里每条依赖都写了**上界**（`librosa<1.0`、`av<18`、`numpy<3`、`scipy<2`、`PyQt6<7` …）。原因不是保守：上界缺失时，`pip install` 会取到当天最新版，而最新版已经破过我们的代码（见下）。上界由 `deps-min` job 每周围着下界验一遍，两侧都不放羊。
+`pyproject.toml` 里每条依赖都写了**上界**（`librosa<1.0`、`av<18`、`numpy<3`、`scipy<2`、`PyQt6<7` …）。原因不是保守：上界缺失时，`pip install` 会取到当天最新版，而最新版已经破过我们的代码（见下）。日常的"上界内出了新版会不会破我"由 dependabot 开 PR 验证；下界是手动 `deps-min` 的活（没人会装下界，不值得定时跑）。
 
 升级任何一条上界都要**单独**跑对拍：mel 口径（`tests/test_scales.py`）、真峰值/LUFS（`test_analyzer.py`）、声道解包（`test_load.py`），并更新这里的原因说明。
 

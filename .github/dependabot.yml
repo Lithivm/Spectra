@@ -1,0 +1,29 @@
+version: 2
+# 依赖更新走 PR 而不是定时任务：有新版本才动作，CI 在 PR 上跑，
+# 一天没新版本就一天零成本（不占 Actions 额度、不产生失败噪音）。
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
+    # 大版本单独看：librosa 1.0 删了 set_fftlib、av 大版本会动 frame API，
+    # 这类 PR 必须人工对拍（mel 口径 / 真峰值 / 声道解包），不能顺手合。
+    ignore:
+      - dependency-name: "librosa"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "av"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "numpy"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "scipy"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "PyQt6"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
