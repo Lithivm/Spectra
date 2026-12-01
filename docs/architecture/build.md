@@ -34,7 +34,8 @@
 
 - `test`（windows-latest, Python 3.10）：`pip install` 一串依赖后 `QT_QPA_PLATFORM=offscreen PYTHONPATH=src pytest tests/ -v`。
 - `lint`（ubuntu-latest）：`ruff check --select=E,F,W --ignore=E501,E402,F405,F403 .`。
-- 测试文件：`test_analyzer.py`（算法）、`test_main_window.py`（UI slot）、`test_playback.py`（播放引擎）、`test_output_devices.py`（通道数据层，脱机）、`test_scales.py`（mel 常量）、`test_worker_lifetime.py`（worker 收尾时序）。唯一音频素材是 `tests/assets/silence.wav`（单声道 0.5 s）。
+- 测试文件：`test_analyzer.py`（算法）、`test_main_window.py`（UI slot）、`test_playback.py`（播放引擎）、`test_output_devices.py`（通道数据层，脱机）、`test_scales.py`（mel 常量）、`test_worker_lifetime.py`（worker 收尾时序）、`test_load.py` + `test_load_fallback.py`（解码契约与 ffmpeg 兜底）、`test_metadata.py`（标签映射）、`test_core_load.py`（门面集成）、`test_view_and_branches.py`（视图数学与极值分支）、`test_anim.py`（动效语义）。
+- **仓库不放音频素材**：`tests/conftest.py` 的 `audio_path` / `tagged_audio_path` 现场写临时文件（声道数、subtype、任意声道数组都可指定）。
 
 ## 批量分析 — `backend/batch.py`
 
