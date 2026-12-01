@@ -45,6 +45,11 @@ Thumbs.db
 /*.gif
 !assets/*.png
 
+# Coverage
+.coverage
+.coverage.*
+htmlcov/
+
 # Temporary files
 *.tmp
 *.log
