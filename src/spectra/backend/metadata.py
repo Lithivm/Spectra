@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,8 @@ import mutagen.asf
 import mutagen.wave
 import mutagen.monkeysaudio
 import mutagen.apev2
+
+logger = logging.getLogger(__name__)
 
 # 各格式常见的帧/键名 → 中文
 _MAPS: dict[str, dict[str, str]] = {
@@ -122,7 +125,11 @@ def get_metadata(filepath: str | Path) -> dict[str, Any]:
         - title, artist, album, year, genre, track 等
     """
     filepath = Path(filepath)
-    audio = mutagen.File(filepath)
+    try:
+        audio = mutagen.File(filepath)
+    except Exception as e:      # 容器头损坏 / 扩展名说谎 —— 元数据是装饰品，不能拖死加载
+        logger.debug("metadata unreadable for %s: %s", filepath, e)
+        return {}
 
     if audio is None:
         return {}

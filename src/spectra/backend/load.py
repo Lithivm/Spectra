@@ -42,11 +42,10 @@ def load_audio(filepath: str | Path) -> tuple[np.ndarray, int, str | None]:
         data, sr, fmt = result
         return data, sr, fmt
 
-    # PyAV 失败 -> ffmpeg 回退（原始格式未知）
+    # PyAV 失败 -> ffmpeg 回退（source_format 取 ffprobe 的 sample_fmt，可能为 None）
     result = _try_load_ffmpeg(filepath)
     if result is not None:
-        data, sr = result
-        return data, sr, None
+        return result
 
     raise ValueError(f"无法加载文件: {filepath}")
 
@@ -166,7 +165,7 @@ def _try_load_ffmpeg(filepath: Path) -> tuple[np.ndarray, int] | None:
         else:
             sr, ch, probe_fmt = 48000, 2, None
     except Exception:
-        sr, ch = 48000, 2
+        sr, ch, probe_fmt = 48000, 2, None
 
     # 2. 用 ffmpeg 输出 raw f32le 到 stdout pipe
     try:
