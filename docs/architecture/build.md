@@ -32,7 +32,8 @@
 
 ## CI — `.github/workflows/`
 
-- `test`（windows-latest, Python 3.10）：`pip install` 一串依赖后 `QT_QPA_PLATFORM=offscreen PYTHONPATH=src pytest tests/ -v`。
+- `test`（windows-latest, Python 3.10）：`pip install -e ".[dev]"`（走 pyproject 的版本约束）后 `QT_QPA_PLATFORM=offscreen PYTHONPATH=src pytest tests/ -v`。
+- `deps-min`（独立 workflow，每周一 + 手动）：装**下限**版本跑全量测试。不挂每个 PR —— 下界失败意味着"该升下界"，不是"这个 PR 坏了"。
 - `lint`（ubuntu-latest）：`ruff check --select=E,F,W --ignore=E501,E402,F405,F403 .`。
 - 测试文件：`test_analyzer.py`（算法）、`test_main_window.py`（UI slot）、`test_playback.py`（播放引擎）、`test_output_devices.py`（通道数据层，脱机）、`test_scales.py`（mel 常量）、`test_worker_lifetime.py`（worker 收尾时序）、`test_load.py` + `test_load_fallback.py`（解码契约与 ffmpeg 兜底）、`test_metadata.py`（标签映射）、`test_core_load.py`（门面集成）、`test_view_and_branches.py`（视图数学与极值分支）、`test_anim.py`（动效语义）。
 - **仓库不放音频素材**：`tests/conftest.py` 的 `audio_path` / `tagged_audio_path` 现场写临时文件（声道数、subtype、任意声道数组都可指定）。
@@ -45,7 +46,13 @@
 
 - 版本号在 `pyproject.toml`；发版说明在 `docs/release-notes/v<version>.md`。改版本号与写说明同一次提交，tag 由维护者打。
 
+## 依赖策略
+
+`pyproject.toml` 里每条依赖都写了**上界**（`librosa<1.0`、`av<18`、`numpy<3`、`scipy<2`、`PyQt6<7` …）。原因不是保守：上界缺失时，`pip install` 会取到当天最新版，而最新版已经破过我们的代码（见下）。上界由 `deps-min` job 每周围着下界验一遍，两侧都不放羊。
+
+升级任何一条上界都要**单独**跑对拍：mel 口径（`tests/test_scales.py`）、真峰值/LUFS（`test_analyzer.py`）、声道解包（`test_load.py`），并更新这里的原因说明。
+
 ## 依赖升级的坑（实测）
 
-- `librosa>=1.0` 删了 `set_fftlib`，`core._ensure_librosa()` 会直接 `AttributeError`。要升 librosa 得换成新版挂 FFTW 的方式（或放弃 pyfftw 接线）。
+- `librosa>=1.0` 删了 `set_fftlib`，`core._ensure_librosa()` 会直接 `AttributeError`（打开任何文件都失败）。要升 librosa 得换成新版挂 FFTW 的方式（或放弃 pyfftw 接线），并且重验 mel 口径。
 - PyAV 各版本 `frame.to_ndarray()` 对 packed（非 planar）格式一直返回 `(1, samples*channels)`；升级 PyAV 不会替你修正声道解包（`_frame_to_channels()` 按 `is_planar` 分流，见 backend.md）。
