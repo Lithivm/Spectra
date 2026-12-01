@@ -69,7 +69,7 @@ All formats decoded via PyAV (libav). No external dependencies required.
 git clone https://github.com/Lithivm/Spectra.git
 cd Spectra
 pip install -r requirements.txt
-python main.py
+python main.py            # 或 pip install -e ".[dev]" 后直接运行 spectra
 ```
 
 Drag an audio file into the window, or click **Open File** (打开文件).
@@ -78,9 +78,9 @@ Drag an audio file into the window, or click **Open File** (打开文件).
 
 ### Pre-built · 打包版本
 
-Download `Spectra-v0.2.0-windows.zip` from [Releases](https://github.com/Lithivm/Spectra/releases), extract, and run `Spectra.exe`.
+Download the latest `Spectra-v*-windows.zip` from [Releases](https://github.com/Lithivm/Spectra/releases), extract, and run `Spectra.exe`.
 
-从 Releases 下载 `Spectra-v0.2.0-windows.zip`，解压后运行 `Spectra.exe`。
+从 [Releases](https://github.com/Lithivm/Spectra/releases) 下载最新的 `Spectra-v*-windows.zip`，解压后运行 `Spectra.exe`。
 
 ## Build · 构建
 
@@ -115,7 +115,12 @@ Output is in `dist/Spectra/`. See `spectra.spec` for packaging details.
 ```
 Spectra/
 ├── main.py                      # 入口薄壳（开发期直跑；装成包后走 `spectra` 命令）
-├── docs/                        # 文档：specs / agents
+├── AGENTS.md                    # agent 指令（命令 / 硬性约束 / 文档路由）
+├── docs/
+│   ├── architecture/            # backend / frontend / build 三份按需读的参考
+│   ├── agents/                  # issue tracker / triage / domain 约定
+│   ├── release-notes/           # 每个 tag 的发版说明
+│   └── specs/                   # 已落地的设计 spec
 ├── src/spectra/
 │   ├── __main__.py              # Entry point + crash logger
 │   ├── lang.py                  # Bilingual (zh/en) toggle
@@ -132,8 +137,15 @@ Spectra/
 │   │   ├── palette.py           # Colormap registry + curve presets (zero-dependency)
 │   │   └── batch.py             # CSV export for batch analysis
 │   └── frontend/                # 前端：Qt + OpenGL
-│       ├── main_window.py       # Main window, toolbar, playback slider, workers
-│       ├── spectrogram_widget.py # QOpenGLWidget renderer + axis/colorbar + cursor zoom
+│       ├── main_window.py       # MainWindow：装配 + 信号接线
+│       ├── workers.py           # QThread worker + 生命周期（钉住 wrapper 防原生崩溃）
+│       ├── toolbar.py           # ToolbarMixin：品牌区/控件/快捷键/状态栏
+│       ├── output_channel.py    # OutputChannelMixin：输出通道菜单 + 状态栏栏位
+│       ├── window_chrome.py     # 无边框窗口外壳（边缘缩放 / 标题栏拖拽）
+│       ├── slider.py            # 自绘播放进度条
+│       ├── spectrogram_widget.py # QOpenGLWidget 渲染器（纹理 / 着色器 / 流式上传）
+│       ├── axes.py              # Y/X 轴 + dB 色条（纯 QPainter）
+│       ├── view_state.py        # 缩放窗口 / 像素↔频率时间 / dB 采样（纯函数）
 │       ├── waveform_widget.py   # Waveform envelope
 │       ├── metadata_panel.py    # File info + quality analysis panel
 │       ├── playback_engine.py   # Audio playback via sounddevice
