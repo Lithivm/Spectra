@@ -3,8 +3,9 @@
 规则（改这里之前先读 docs/architecture/frontend.md 的「设计系统」一节）：
 
 1. **灰阶必须中性（R=G=B）**。冷暖混用会让画面发闷 —— 历史问题：底色偏冷、文字偏暖。
-2. **单一强调色**（暖金 `ACCENT`）。界面上任何一处金色都意味着"主路径 / 选中态"；
-   其余一律用中性灰阶。语义色（成功/警告/错误）是"信号"，保留各自色相。
+2. **没有强调色**：界面是黑灰白同色系，主次只靠明度与字重。`ACCENT` 是"更亮的灰"，
+   用在 hover 描边 / 选中 / 进度填充。唯一的彩色是语义色（成功/警告/错误）——
+   它们是"信号"，不是装饰。
 3. **层级靠字重，不靠字号**。正文 11 / 次级 11 / 标题 13，靠 400/600/700 拉开。
 4. **间距走 4px 网格**：`SPACE_1..SPACE_6` = 4/8/12/16/24/32。布局里不写裸数字。
 5. **数字与地址用等宽**（`FONT_MONO`），数值右对齐、定宽 —— 位数变了不跳。
@@ -23,11 +24,10 @@ CARD_INSET = 4           # inset well between card border and content
 BORDER_SUB = "#444444"   # card outlines（≈1.37:1 on surface，看得见）
 BORDER_MID = "#525252"   # inputs / dividers / 控件描边
 
-# ── Accent（单一强调色：暖金）────────────────────────────────────────────────
-ACCENT = "#D9A741"           # primary action / selected state / progress fill
-ACCENT_HOVER = "#E4B75C"     # hover 提亮
-ACCENT_DIM = "#B8862A"       # pressed 压暗
-ACCENT_ALT = "#171717"       # text on accent surfaces（金色块上的字）
+# ── Highlight（无强调色：只靠"更亮的灰"）────────────────────────────────────
+# 这套界面没有彩色强调：主次只靠明度与字重区分。历史上 ACCENT 曾是暖白/金色，
+# 但只有中性灰的内部才有"安静的工具感"——想加色块之前先问一句是不是真有必要。
+ACCENT = "#E8E8E8"           # 高亮：hover 描边 / 进度填充（"更亮的灰"，不是品牌色）
 
 # ── Status（语义色，保留色相）────────────────────────────────────────────────
 ACCENT_GRN = "#4ADE80"   # success / ok
@@ -106,17 +106,16 @@ def btn_qss(variant: str = "default", height: int = BTN_H) -> str:
         f" border-radius: {CORNER_SM}px; font-size: {FS_BODY}px;"
     )
     if variant == "primary":
+        # 没有色块：描边比 default 亮一档 + 字重 600，靠这两点表达"主路径"
         return (
             base
-            + f" border: none; font-weight: 600; color: {ACCENT_ALT};"
-            f" background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
-            f" stop:0 {ACCENT_HOVER}, stop:1 {ACCENT}); }}"
+            + f" border: 1px solid {TEXT_DIM}; color: {TEXT_PRI};"
+            f" background: {BG_BASE}; font-weight: 600; }}"
             f" QPushButton:hover, QToolButton:hover {{"
-            f" background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
-            f" stop:0 #EFC46E, stop:1 {ACCENT_HOVER}); }}"
-            f" QPushButton:pressed, QToolButton:pressed {{ background: {ACCENT_DIM}; }}"
+            f" border-color: {ACCENT}; background: {BG_RAISED}; }}"
+            f" QPushButton:pressed, QToolButton:pressed {{ background: {BG_WELL}; }}"
             f" QPushButton:disabled, QToolButton:disabled {{"
-            f" background: {BORDER_SUB}; color: {TEXT_DIM}; }}"
+            f" border-color: {BORDER_SUB}; color: {TEXT_DIM}; }}"
         )
     if variant == "ghost":
         return (
@@ -171,7 +170,7 @@ def menu_qss() -> str:
         f" border-radius: {CORNER_SM}px; padding: {SPACE_1}px; font-size: {FS_MD}px; }}"
         f" QMenu::item {{ color: {TEXT_PRI}; background: transparent;"
         f" padding: 6px 18px 6px 10px; border-radius: {CORNER_SM}px; }}"
-        f" QMenu::item:selected {{ background: {BG_RAISED}; color: {ACCENT}; }}"
+        f" QMenu::item:selected {{ background: {BG_RAISED}; color: {TEXT_PRI}; }}"
         f" QMenu::item:disabled {{ color: {TEXT_DIM}; font-weight: 600; }}"
     )
 
@@ -188,7 +187,7 @@ def combo_qss() -> str:
         f" QComboBox::drop-down {{ border: none; width: 18px; }}"
         f" QComboBox QAbstractItemView {{ background: {BG_RAISED};"
         f" border: 1px solid {BORDER_MID}; border-radius: {CORNER_SM}px;"
-        f" selection-background-color: {ACCENT}; selection-color: {ACCENT_ALT};"
+        f" selection-background-color: {BG_RAISED}; selection-color: {TEXT_PRI};"
         f" color: {TEXT_PRI}; padding: {SPACE_1}px; outline: none; }}"
     )
 

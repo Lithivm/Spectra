@@ -41,8 +41,11 @@ def contrast(a: str, b: str) -> float:
 GRAYS = (
     "BG_BASE", "BG_SURFACE", "BG_RAISED", "BG_WELL", "BORDER_SUB", "BORDER_MID",
     "TEXT_PRI", "TEXT_SEC", "TEXT_DIM", "AXIS_TEXT", "AXIS_TICK", "COLORBAR_BORDER",
-    "PLAY_CURSOR", "WAVEFORM_LINE",
+    "PLAY_CURSOR", "WAVEFORM_LINE", "ACCENT",
 )
+
+# 只有语义色允许有色相（信号，不是装饰）
+SEMANTIC = ("ACCENT_GRN", "ACCENT_AMB", "ACCENT_RED", "CUTOFF_LINE")
 
 
 # ── 灰阶中性 ───────────────────────────────────────────────────────────
@@ -52,6 +55,23 @@ def test_gray_tokens_are_neutral(name):
     """灰阶必须 R=G=B —— 冷暖混用会让画面发闷（历史问题：底偏冷、字偏暖）。"""
     r, g, b = _rgb(getattr(styles, name))
     assert r == g == b, f"{name} = {getattr(styles, name)} 不是中性灰"
+
+
+def test_chrome_has_no_hue_at_all():
+    """界面 chrome 是黑灰白同色系 —— 没有彩色强调色。
+
+    `ACCENT` 是"更亮的灰"，不是品牌色；想给按钮/选中态上色之前，先过这一条。
+    """
+    for name in GRAYS + ("CURSOR_LINE",):
+        r, g, b = _rgb(getattr(styles, name))
+        assert r == g == b, f"{name} 带了色相 —— chrome 只用中性灰"
+
+
+def test_semantic_colors_keep_their_hue():
+    """语义色必须有色相：它们是"一眼可辨的状态信号"，去掉色相就失去意义。"""
+    for name in SEMANTIC:
+        r, g, b = _rgb(getattr(styles, name))
+        assert max(r, g, b) - min(r, g, b) > 0.1, f"{name} 已经没有色相了"
 
 
 def test_backgrounds_ladder():
@@ -83,9 +103,9 @@ def test_status_colors_readable_as_text(name):
     assert got >= 4.5, f"{name} on BG_SURFACE = {got:.2f}（语义色当文字用，需过 AA）"
 
 
-def test_accent_pair():
-    assert contrast(styles.ACCENT, styles.BG_BASE) >= 4.5     # 强调色当文字
-    assert contrast(styles.ACCENT_ALT, styles.ACCENT) >= 4.5  # 金块上的字
+def test_highlight_reads_on_dark():
+    assert contrast(styles.ACCENT, styles.BG_BASE) >= 5.0     # 高亮描边/文字
+    assert contrast(styles.ACCENT, styles.BG_SURFACE) >= 4.5
 
 
 def test_borders_are_visible():

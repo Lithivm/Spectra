@@ -7,7 +7,7 @@ from PyQt6.QtWidgets import (
 )
 from spectra.lang import t
 from spectra.frontend.styles import (
-    ACCENT, ACCENT_HOVER, BG_SURFACE, BG_WELL, BORDER_MID, BORDER_SUB,
+    ACCENT, BG_SURFACE, BG_WELL, BORDER_MID, BORDER_SUB,
     CORNER_LG, CORNER_SM, FONT_MONO, FS_BODY, FS_LG, FS_SM, SPACE_1, SPACE_3,
     SPACE_4, TEXT_PRI, TEXT_SEC, btn_qss,
 )
@@ -52,8 +52,7 @@ class BatchProgressDialog(QDialog):
                 font-size: {FS_BODY}px;
             }}
             QProgressBar::chunk {{
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                    stop:0 {ACCENT_HOVER}, stop:1 {ACCENT});
+                background: {ACCENT};
                 border-radius: {CORNER_SM - 1}px;
             }}
             QTextEdit {{
