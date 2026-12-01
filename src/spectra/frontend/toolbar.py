@@ -324,4 +324,7 @@ class ToolbarMixin:
         self._output_label.setFont(mono_font(FS_SM))
         self._output_label.setStyleSheet(f"color: {TEXT_DIM}; background: transparent;")
         sb.addPermanentWidget(self._output_label)
+
+        # 状态栏铺满窗口底边 —— 不装这个过滤器，底边就完全缩不动
+        sb.installEventFilter(self)
         self.setStatusBar(sb)

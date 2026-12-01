@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import itertools
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import QGraphicsDropShadowEffect, QWidget
 
 from spectra.frontend.styles import BG_BASE, BG_SURFACE, BORDER_SUB, CORNER_LG
 
 _name_ids = itertools.count()
+
+RESIZE_MARGIN = 8  # px from the client edge that triggers a native resize
 
 
 def unique_name(prefix: str) -> str:
@@ -46,10 +48,73 @@ def _card(radius: int = CORNER_LG) -> QWidget:
     return w
 
 
-class _RootWidget(QWidget):
-    """Root container — provides native edge-resize for the frameless window."""
+def client_rect_global(win) -> tuple[int, int, int, int]:
+    """客户区在屏幕上的 (x, y, w, h)。
 
-    _MARGIN = 8  # px from window edge that triggers resize
+    必须用 `mapToGlobal(0,0)` + `size()`，不能用 `frameGeometry()`：无边框窗口在
+    Windows 上仍有 DWM 的隐形边框（frameGeometry 比客户区大几像素），拿它算边缘热区
+    会让热区整体偏到客户区外面 —— 表现就是"窗口完全没法拖拽缩放"。
+    """
+    top_left = win.mapToGlobal(QPoint(0, 0))
+    return top_left.x(), top_left.y(), win.width(), win.height()
+
+
+def edges_at(win, gx: int, gy: int, margin: int = RESIZE_MARGIN) -> list[Qt.Edge]:
+    """全局坐标 (gx, gy) 落在窗口哪几条边上（空列表 = 不在边缘）。"""
+    x, y, w, h = client_rect_global(win)
+    edges: list[Qt.Edge] = []
+    if gx <= x + margin:
+        edges.append(Qt.Edge.LeftEdge)
+    if gx >= x + w - margin:
+        edges.append(Qt.Edge.RightEdge)
+    if gy <= y + margin:
+        edges.append(Qt.Edge.TopEdge)
+    if gy >= y + h - margin:
+        edges.append(Qt.Edge.BottomEdge)
+    return edges
+
+
+def handle_frameless_press(widget, event) -> bool:
+    """边缘按下 → 交给系统做原生缩放。返回 True 表示已接管这次按下。
+
+    任何铺到窗口边缘的控件（根容器、状态栏）都该走这里，否则那条边就缩不动。
+    """
+    if event.button() != Qt.MouseButton.LeftButton:
+        return False
+    win = widget.window()
+    if win.isMaximized() or win.isFullScreen():
+        return False
+    gx, gy = int(event.globalPosition().x()), int(event.globalPosition().y())
+    edges = edges_at(win, gx, gy)
+    if not edges:
+        return False
+    wh = win.windowHandle()
+    if wh is None:
+        return False
+    wh.startSystemResize(edges)
+    return True
+
+
+class _MoveDrag:
+    """按住任意空白处拖窗口 —— 用"起点差量"，避免 frame/geometry 口径不一致导致跳。"""
+
+    def _begin_move(self, event) -> None:
+        self._drag_from = event.globalPosition().toPoint()
+        self._drag_win_pos = self.window().pos()
+        self._dragging = True
+
+    def _continue_move(self, event) -> None:
+        if not getattr(self, "_dragging", False):
+            return
+        delta = event.globalPosition().toPoint() - self._drag_from
+        self.window().move(self._drag_win_pos + delta)
+
+    def _end_move(self, event) -> None:
+        self._dragging = False
+
+
+class _RootWidget(QWidget, _MoveDrag):
+    """Root container — native edge-resize + drag from the outer gutter."""
 
     def paintEvent(self, event) -> None:
         # Explicitly fill BG_BASE. A bare QWidget whose stylesheet sets only
@@ -60,29 +125,23 @@ class _RootWidget(QWidget):
         painter.fillRect(self.rect(), QColor(BG_BASE))
 
     def mousePressEvent(self, event) -> None:
+        if handle_frameless_press(self, event):
+            return
         if event.button() == Qt.MouseButton.LeftButton:
-            win = self.window()
-            geo = win.frameGeometry()
-            gx, gy = event.globalPosition().x(), event.globalPosition().y()
-            m = self._MARGIN
-            edges = []
-            if gx <= geo.left() + m:
-                edges.append(Qt.Edge.LeftEdge)
-            if gx >= geo.right() - m:
-                edges.append(Qt.Edge.RightEdge)
-            if gy <= geo.top() + m:
-                edges.append(Qt.Edge.TopEdge)
-            if gy >= geo.bottom() - m:
-                edges.append(Qt.Edge.BottomEdge)
-            if edges:
-                wh = win.windowHandle()
-                if wh is not None:
-                    wh.startSystemResize(edges)
-                    return
+            # 四周留白也当标题栏用：否则边缘 8px 之外那几像素是个"死区"，
+            # 按下去既不拖也不缩，看着像窗口抽风。
+            self._begin_move(event)
+            return
         super().mousePressEvent(event)
 
+    def mouseMoveEvent(self, event) -> None:
+        self._continue_move(event)
 
-class _TitleBarCard(QWidget):
+    def mouseReleaseEvent(self, event) -> None:
+        self._end_move(event)
+
+
+class _TitleBarCard(QWidget, _MoveDrag):
     """Toolbar card that doubles as the frameless window's title bar.
 
     Drag on any non-interactive area to move (empty space, labels and separators
@@ -91,17 +150,16 @@ class _TitleBarCard(QWidget):
     """
 
     def mousePressEvent(self, event) -> None:
+        if handle_frameless_press(self, event):
+            return
         if event.button() == Qt.MouseButton.LeftButton:
-            win = self.window()
-            self._drag_offset = event.globalPosition().toPoint() - win.frameGeometry().topLeft()
-            self._dragging = True
+            self._begin_move(event)
 
     def mouseMoveEvent(self, event) -> None:
-        if getattr(self, "_dragging", False):
-            self.window().move(event.globalPosition().toPoint() - self._drag_offset)
+        self._continue_move(event)
 
     def mouseReleaseEvent(self, event) -> None:
-        self._dragging = False
+        self._end_move(event)
 
     def mouseDoubleClickEvent(self, event) -> None:
         win = self.window()

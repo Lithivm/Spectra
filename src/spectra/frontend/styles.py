@@ -86,8 +86,10 @@ CORNER_LG = 12   # cards / dialogs
 SIDE = 36        # Y-axis width == colorbar width (single alignment constant)
 BTN_H = 32       # unified toolbar control height
 # 窗口最小尺寸：再小工具栏会挤成一团、右面板会截字
+# 最小窗口：刻意低于内容的自然宽度（工具栏 ~1478px），靠 elide 收缩 ——
+# 否则 1366×768 的笔记本屏上窗口比屏幕还宽，连缩放都没法试。
 MIN_WINDOW_W = 1024
-MIN_WINDOW_H = 640
+MIN_WINDOW_H = 600
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -97,7 +99,8 @@ MIN_WINDOW_H = 640
 def btn_qss(variant: str = "default", height: int = BTN_H) -> str:
     """按钮三变体：primary（主路径）/ default（次要）/ ghost（低权重）。
 
-    primary 用金色渐变 + 深色字；default 是描边块；ghost 无底无边、hover 才出底。
+    primary 描边亮一档 + 字重 600（没有色块）；default 是常规描边块；
+    ghost 只留一条 hairline 描边、没有底色，hover 才出底。
     禁用态统一用前景降级（Qt 没有 opacity），别用 `color: gray` 这种随手值。
     """
     base = (
@@ -120,11 +123,13 @@ def btn_qss(variant: str = "default", height: int = BTN_H) -> str:
     if variant == "ghost":
         return (
             base
-            + f" border: none; color: {TEXT_SEC}; background: transparent; }}"
+            + f" border: 1px solid {BORDER_SUB}; color: {TEXT_SEC};"
+            f" background: transparent; }}"
             f" QPushButton:hover, QToolButton:hover {{"
-            f" background: {BG_RAISED}; color: {TEXT_PRI}; }}"
+            f" border-color: {BORDER_MID}; background: {BG_RAISED}; color: {TEXT_PRI}; }}"
             f" QPushButton:pressed, QToolButton:pressed {{ background: {BG_WELL}; }}"
-            f" QPushButton:disabled, QToolButton:disabled {{ color: {TEXT_DIM}; }}"
+            f" QPushButton:disabled, QToolButton:disabled {{"
+            f" border-color: {BORDER_SUB}; color: {TEXT_DIM}; }}"
         )
     return (
         base
