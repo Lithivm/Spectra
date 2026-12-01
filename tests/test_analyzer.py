@@ -294,6 +294,25 @@ class TestReassignedSpectrogram:
             row = int(np.argmax(db[:, j]))
             assert abs(freqs[row] - truth) <= bin_hz, (row, freqs[row], truth)
 
+    def test_block_size_is_an_implementation_detail(self, monkeypatch):
+        """按帧分块只为省内存：换块大小结果必须逐位相同。
+
+        一旦有人往块之间塞了状态（比如复用上一块的累计量），这条会立刻炸。
+        """
+        import spectra.backend.spectrum as sp
+        sr = 48000
+        t = np.arange(sr // 2) / sr
+        x = (0.3 * np.sin(2 * np.pi * 500 * t) + 0.1 * np.sin(2 * np.pi * 7000 * t)).astype(np.float32)
+        a = _make_analyzer_with_audio(x, sr)
+        a.filepath = None
+
+        monkeypatch.setattr(sp, "_REASSIGN_BLOCK_FRAMES", 1)
+        base = a._reassigned_spectrogram(n_fft=1024, hop_length=256)[2]
+        for block in (7, 64, 10_000):
+            monkeypatch.setattr(sp, "_REASSIGN_BLOCK_FRAMES", block)
+            got = a._reassigned_spectrogram(n_fft=1024, hop_length=256)[2]
+            assert np.array_equal(base, got), f"block={block} 改变了结果"
+
     def test_transient_moves_to_true_time(self):
         sr = 48000
         x = np.zeros(sr, dtype=np.float32)

@@ -17,6 +17,11 @@ from ._state import (
 
 _TINY = 1e-12
 
+# 相位重分配按帧分块。实测（4 分钟 / 44.1k，i5-7200U）：整段 9.5s / +2.05GB，
+# 分块 2048 帧 10.3s / +0.67GB。块大小不影响结果（每帧独立，测试钉了逐位相同），
+# 只影响峰值内存与 librosa.stft 的调用次数。
+_REASSIGN_BLOCK_FRAMES = 2048
+
 
 def _amp_scale(win: np.ndarray, n_fft: int, n_freqs: int) -> np.ndarray:
     """每 bin 的单边谱幅度归一化因子（把 STFT 幅度还原成相对满量程的幅度）。
@@ -437,6 +442,11 @@ class _SpectrumMixin:
         Sign and scaling were checked against ground truth: a linear chirp (instantaneous
         frequency known analytically — matched within 1 Hz) and a single-sample click at a
         known time (reassigned onto that time). Empty cells keep 0 amplitude.
+
+        Memory: each slot is reassigned independently, so the STFTs are computed in
+        blocks of ``_REASSIGN_BLOCK_FRAMES`` columns and only the (n_freqs × n_frames)
+        accumulators are kept. Whole-signal buffering held three complex STFTs plus a
+        dozen float64 temporaries at once — 2 GB for a 4-minute track.
         """
         import librosa
         audio = self.waveform
@@ -450,33 +460,63 @@ class _SpectrumMixin:
         gprime = np.gradient(win)                      # 窗导数
         ramp = np.arange(n_fft) - wlen / 2.0           # 窗内局部时间（相对窗中心）
 
-        X = librosa.stft(audio, n_fft=n_fft, hop_length=hop, window=win, center=True)
-        D = librosa.stft(audio, n_fft=n_fft, hop_length=hop, window=gprime, center=True)
-        C = librosa.stft(audio, n_fft=n_fft, hop_length=hop, window=win * ramp, center=True)
-
-        sq = np.abs(X).astype(np.float64)
-        np.square(sq, out=sq)                         # 原地平方，省一份 2×n_freqs×n_frames 临时
-        sq_safe = sq + np.finfo(np.float64).eps
-        n_freqs, n_frames = X.shape
+        win_ramp = win * ramp
+        n_freqs = n_fft // 2 + 1
         freqs_base = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
+        n_samples = len(audio)
+        n_frames = 1 + n_samples // hop                # 与 librosa 的 center=True 同口径
 
-        f_hat = freqs_base[:, None] - (np.imag(D * np.conj(X)) / sq_safe) * sr / (2.0 * np.pi)
-        t_hat = (np.arange(n_frames)[None, :] * hop + np.real(C * np.conj(X)) / sq_safe) / sr
+        # 预 pad 一次，块内用 center=False 切片；起点偏移 pad - n_fft//2，让每一列
+        # 保持它在 center=True 下应有的窗中心（与多分辨率那条路径同一套做法）。
+        pad = n_fft // 2
+        mode = "reflect" if n_samples > pad else "constant"
+        padded = np.pad(audio, pad, mode=mode)
 
-        np.clip(f_hat, freqs_base[0], freqs_base[-1], out=f_hat)
-        np.clip(t_hat, 0.0, (n_frames - 1) * hop / sr, out=t_hat)
+        acc = np.zeros((n_freqs, n_frames), dtype=np.float64)
+        cnt = np.zeros((n_freqs, n_frames), dtype=np.int64)
+        eps = np.finfo(np.float64).eps
+        t_max = (n_frames - 1) * hop / sr
 
-        f_idx = np.searchsorted(freqs_base, f_hat.ravel()).clip(0, n_freqs - 1).reshape(n_freqs, n_frames)
-        t_hat *= sr / hop                              # 以下不再用 t_hat 的原值
-        np.rint(t_hat, out=t_hat)
-        t_idx = t_hat.astype(np.intp).clip(0, n_frames - 1)
+        for c0 in range(0, n_frames, _REASSIGN_BLOCK_FRAMES):
+            c1 = min(c0 + _REASSIGN_BLOCK_FRAMES, n_frames)
+            start = c0 * hop + pad - n_fft // 2
+            seg = padded[start: start + (c1 - c0 - 1) * hop + n_fft]
 
-        flat = (f_idx.ravel() * n_frames + t_idx.ravel()).astype(np.intp)
-        n_total = n_freqs * n_frames
-        mag = np.sqrt(sq)
-        acc = np.bincount(flat, weights=mag.ravel(), minlength=n_total).reshape(n_freqs, n_frames)
-        cnt = np.bincount(flat, minlength=n_total).reshape(n_freqs, n_frames)
-        acc = acc / np.maximum(cnt, 1.0)
+            X = librosa.stft(seg, n_fft=n_fft, hop_length=hop, window=win, center=False)
+            D = librosa.stft(seg, n_fft=n_fft, hop_length=hop, window=gprime, center=False)
+            C = librosa.stft(seg, n_fft=n_fft, hop_length=hop, window=win_ramp, center=False)
+
+            sq = np.abs(X).astype(np.float64)
+            np.square(sq, out=sq)                     # 原地平方，省一份临时
+            sq_safe = sq + eps
+
+            f_hat = freqs_base[:, None] - (np.imag(D * np.conj(X)) / sq_safe) * sr / (2.0 * np.pi)
+            t_hat = (np.arange(c0, c1)[None, :] * hop + np.real(C * np.conj(X)) / sq_safe) / sr
+
+            np.clip(f_hat, freqs_base[0], freqs_base[-1], out=f_hat)
+            np.clip(t_hat, 0.0, t_max, out=t_hat)
+
+            f_idx = np.searchsorted(freqs_base, f_hat.ravel()).clip(0, n_freqs - 1)
+            t_hat *= sr / hop                          # 以下不再用 t_hat 的原值
+            np.rint(t_hat, out=t_hat)
+            t_idx = t_hat.astype(np.intp).clip(0, n_frames - 1)
+
+            # 重分配只会把能量搬到附近几帧，所以块内只开一个覆盖实际落点的
+            # 局部直方图（宽度 ≈ 块列数 + 几个帧），再按列切片加回全局累加器。
+            # 直接 bincount 到全局长度的话，每块都要分配+清零 2×(n_freqs×n_frames)
+            # 的数组（4 分钟素材就是 268 MB × 17 块），比整段算法还慢。
+            t_lo = int(t_idx.min())
+            t_hi = int(t_idx.max()) + 1
+            width = t_hi - t_lo
+            local = f_idx * width + (t_idx.ravel() - t_lo)
+            span = n_freqs * width
+            mag = np.sqrt(sq)
+            acc[:, t_lo:t_hi] += np.bincount(
+                local, weights=mag.ravel(), minlength=span).reshape(n_freqs, width)
+            cnt[:, t_lo:t_hi] += np.bincount(
+                local, minlength=span).reshape(n_freqs, width)
+
+        acc /= np.maximum(cnt, 1.0)
 
         db = _to_db(acc, _amp_scale(win, n_fft, n_freqs), ref)     # 已是 float32
         times = (np.arange(n_frames) * hop / sr).astype(np.float64)

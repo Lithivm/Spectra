@@ -61,6 +61,16 @@ iZotope RX 风格（Auger–Flandrin, IEEE TASSP 1995）。三路 STFT：
 
 `Re` 是群延迟、`Im` 是频率修正 —— 符号和缩放已用啁啾真值校过，别凭直觉改。
 
+**按帧分块**：每个 slot 的重分配互相独立，所以三路 STFT 按 `_REASSIGN_BLOCK_FRAMES`
+（2048）列一块算，只保留 `(n_freqs, n_frames)` 的 acc/cnt 累加器。整段同时持有三份
+complex STFT + 十几个 float64 临时量，4 分钟素材要 2.05 GB；分块后 0.67 GB 且
+**不随时长增长**（实测 10 分钟同样 0.70 GB）。块大小是纯实现细节：`tests/test_analyzer.py`
+钉了"换块大小结果逐位相同"。
+
+分块用 `center=False` 跑在预 pad 的信号上（起点偏移 `pad − n_fft//2` 对齐窗中心），
+因此头尾几列是真帧 —— librosa 的 `center=True` 在首 `ceil(n_fft/2/hop)` 列走它自己的
+pre/post 快路径，那几列幅度会减半；分块版顺带把它们算对了（内部列与旧实现逐位相同）。
+
 ### 流式渲染（UI 的 standard 路径）
 
 `spectrogram_db_streaming(n_fft, block_cols=64, on_init, on_block, cancel_check)`：文件太短（`raw_cols < block_cols*2`）返回 `None` 让调用方回退非流式。pyfftw 批量 plan 一次建好，`(n_fft, block_cols)` 时间缓冲 → `(n_freqs, block_cols)` 频域缓冲；列数超 `TARGET_FRAMES` 时按整数因子 downsample，跨 block 的余数由 `_max_reduce_with_carry` 带着（组内取 max，不丢列）。
@@ -106,10 +116,10 @@ LINEAR_CURVE  = {"power": 1.0, "lo": 0.0,  "span": 1.0}
 | --- | --- | --- |
 | 流式 STFT（standard，UI 路径） | 1.6 s | — |
 | `multi` | 8.6 s | +0.73 GB |
-| `reassign` | 9.5 s | +2.05 GB |
+| `reassign` | 10.3 s | +0.67 GB |
 | `analyze_quality()` | 10.3 s（1 分钟素材 2.6 s，线性） | — |
 
-10 分钟素材：`multi` 5.5 s / +0.76 GB（hop 自适应后列数仍封顶 16384），`reassign` 8.9 s / +2.11 GB。`reassign` 要同时持有 `X`/`D`/`C` 三份 STFT 加 float64 的 `f_hat`/`t_hat`，2 GB 是这条路径的固有代价。
+10 分钟素材：`multi` 5.5 s / +0.76 GB（hop 自适应后列数仍封顶 16384），`reassign` 11.0 s / +0.70 GB（按帧分块后不再随时长增长）。
 
 cProfile 显示 >95% 时间在 numpy/scipy C 内核里（`np.correlate`、`scipy.signal.lfilter`、`scipy.signal.spectrogram`、`r2c` FFT），Python 层开销可忽略。想加速只能改算法（少几趟遍历、按声道并行），换语言没用。
 
