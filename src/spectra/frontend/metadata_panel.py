@@ -11,7 +11,8 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, QTimer
 
-from spectra.backend.core import AudioAnalyzer, _TAG_TR
+from spectra.backend.core import AudioAnalyzer
+from spectra.backend.metadata import tag_label
 from spectra.lang import t, on_lang_change
 from spectra.frontend.anim import FloatAnim
 
@@ -302,11 +303,10 @@ class MetadataPanel(QWidget):
             self._content_layout.addWidget(sec)
             self._content_layout.addWidget(_divider())
             skip = {"filename", "filepath", "sample_rate", "bitrate", "channels", "mime_type", "duration"}
-            _GENERIC = {"format": ("格式", "Format")}
             for k, v in analyzer.metadata.items():
                 if k in skip:
                     continue
-                zh, en = _GENERIC.get(k) or _TAG_TR.get(k, (k, k))
+                zh, en = tag_label(k)
                 row = _Row(t(zh, en), str(v))
                 self._tag_rows.append(row)
                 self._content_layout.addWidget(row)
@@ -480,14 +480,13 @@ class MetadataPanel(QWidget):
         info = analyzer.info()
         info_items = list(info.items())
 
-        _GENERIC = {"format": ("格式", "Format")}
         skip = {"filename", "filepath", "sample_rate", "bitrate", "channels", "mime_type", "duration"}
         tag_items = []
         if analyzer.metadata:
             for k, v in analyzer.metadata.items():
                 if k in skip:
                     continue
-                zh, en = _GENERIC.get(k) or _TAG_TR.get(k, (k, k))
+                zh, en = tag_label(k)
                 tag_items.append((t(zh, en), str(v)))
 
         # Update section labels directly from cached references

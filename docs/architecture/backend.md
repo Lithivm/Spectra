@@ -30,7 +30,9 @@ load_audio(path) -> (data: (channels, samples) float32, sample_rate, source_form
 
 ## 元数据 — `metadata.py`
 
-mutagen 多格式解析，键用中文字符串（`"标题"`、`"艺术家"`…），`core._TAG_TR` 做 UI 翻译中转。想让键名改成英文常量，牵动 `metadata.py` / `core.py` / `batch.py` / `metadata_panel.py` / `test_analyzer.py` —— 一次性改动，别只改一半。
+mutagen 多格式解析，输出**英文键**（`title` / `artist` / `album` / `year` / `genre` / `track` / `disc` / `composer` / `publisher` / `key` / `encoder` / `comment` / …）。这是对外契约：`batch.py` 的 CSV 列、`core.info()`、元数据面板都按它取值。
+
+显示名只在 `metadata.TAG_LABELS` 里写一次（`键 → (中文, English)`），UI 与 `info()` 都经 `tag_label(key)` 取 —— 加新标签时改 `_MAPS` + `TAG_LABELS` 两处，`tests/test_metadata.py` 会检查 `_MAPS` 里的每个值都有显示名。
 
 ## 频谱 — `spectrum.py`
 

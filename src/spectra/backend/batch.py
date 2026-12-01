@@ -34,12 +34,12 @@ def flatten_analysis(md: dict, qa: dict | None, filepath: Path) -> dict[str, Any
     row["sample_rate"] = md.get("sample_rate", "")
     row["channels"] = md.get("channels", "")
     row["bitrate"] = md.get("bitrate", "")
-    row["title"] = md.get("标题", "")
-    row["artist"] = md.get("艺术家", "")
-    row["album"] = md.get("专辑", "")
-    row["year"] = md.get("年份", "")
-    row["genre"] = md.get("流派", "")
-    row["track"] = md.get("音轨", "")
+    row["title"] = md.get("title", "")
+    row["artist"] = md.get("artist", "")
+    row["album"] = md.get("album", "")
+    row["year"] = md.get("year", "")
+    row["genre"] = md.get("genre", "")
+    row["track"] = md.get("track", "")
 
     # Quality fields — always present, even with no qa data
     row["peak_db"] = ""

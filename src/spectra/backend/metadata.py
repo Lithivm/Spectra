@@ -18,88 +18,117 @@ import mutagen.apev2
 
 logger = logging.getLogger(__name__)
 
-# 各格式常见的帧/键名 → 中文
+# 各格式常见的帧/键名 → 统一键名（英文常量，见 TAG_LABELS）
+# 契约：get_metadata() 只产出这些英文键；显示名由 UI 层经 tag_label() 翻译。
 _MAPS: dict[str, dict[str, str]] = {
     "MP3": {
-        "TIT2": "标题",
-        "TPE1": "艺术家",
-        "TALB": "专辑",
-        "TYER": "年份",
-        "TCON": "流派",
-        "TRCK": "音轨",
-        "TPUB": "发行商",
-        "TCOM": "作曲",
-        "TKEY": "调性",
-        "TSSE": "编码设备",
+        "TIT2": "title",
+        "TPE1": "artist",
+        "TALB": "album",
+        "TYER": "year",
+        "TCON": "genre",
+        "TRCK": "track",
+        "TPUB": "publisher",
+        "TCOM": "composer",
+        "TKEY": "key",
+        "TSSE": "encoder",
     },
     "MPEG-4": {
-        "©art": "艺术家",
-        "©alb": "专辑",
-        "©nam": "标题",
-        "©day": "年份",
-        "©cmt": "备注",
-        "©gen": "流派",
-        "trkn": "音轨",
-        "disk": "碟片",
-        "©wrt": "作曲",
-        "©grp": "组名",
+        "©art": "artist",
+        "©alb": "album",
+        "©nam": "title",
+        "©day": "year",
+        "©cmt": "comment",
+        "©gen": "genre",
+        "trkn": "track",
+        "disk": "disc",
+        "©wrt": "composer",
+        "©grp": "grouping",
     },
     "OGGVORBIS": {
-        "TITLE": "标题",
-        "ARTIST": "艺术家",
-        "ALBUM": "专辑",
-        "DATE": "年份",
-        "GENRE": "流派",
-        "TRACKNUMBER": "音轨",
-        "DISCNUMBER": "碟片",
-        "COMPOSER": "作曲",
-        "PERFORMER": "表演者",
-        "DESCRIPTION": "描述",
-        "COMMENT": "备注",
+        "TITLE": "title",
+        "ARTIST": "artist",
+        "ALBUM": "album",
+        "DATE": "year",
+        "GENRE": "genre",
+        "TRACKNUMBER": "track",
+        "DISCNUMBER": "disc",
+        "COMPOSER": "composer",
+        "PERFORMER": "performer",
+        "DESCRIPTION": "description",
+        "COMMENT": "comment",
     },
     "FLAC": {
-        "TITLE": "标题",
-        "ARTIST": "艺术家",
-        "ALBUM": "专辑",
-        "DATE": "年份",
-        "GENRE": "流派",
-        "TRACKNUMBER": "音轨",
-        "DISCNUMBER": "碟片",
-        "COMPOSER": "作曲",
-        "PERFORMER": "表演者",
-        "COPYRIGHT": "版权",
+        "TITLE": "title",
+        "ARTIST": "artist",
+        "ALBUM": "album",
+        "DATE": "year",
+        "GENRE": "genre",
+        "TRACKNUMBER": "track",
+        "DISCNUMBER": "disc",
+        "COMPOSER": "composer",
+        "PERFORMER": "performer",
+        "COPYRIGHT": "copyright",
     },
     "ASF": {
-        "Title": "标题",
-        "Author": "艺术家",
-        "AlbumTitle": "专辑",
-        "Description": "描述",
-        "Date": "年份",
-        "Genre": "流派",
-        "TrackNumber": "音轨",
-        "Composer": "作曲",
-        "WM/AlbumSubTitle": "专辑副标题",
+        "Title": "title",
+        "Author": "artist",
+        "AlbumTitle": "album",
+        "Description": "description",
+        "Date": "year",
+        "Genre": "genre",
+        "TrackNumber": "track",
+        "Composer": "composer",
+        "WM/AlbumSubTitle": "album_subtitle",
     },
     "APE": {
-        "Title": "标题",
-        "Artist": "艺术家",
-        "Album": "专辑",
-        "Date": "年份",
-        "Genre": "流派",
-        "Tracknumber": "音轨",
-        "Composer": "作曲",
-        "Publisher": "发行商",
+        "Title": "title",
+        "Artist": "artist",
+        "Album": "album",
+        "Date": "year",
+        "Genre": "genre",
+        "Tracknumber": "track",
+        "Composer": "composer",
+        "Publisher": "publisher",
     },
     "WAVE": {
-        "TIT2": "标题",
-        "TPE1": "艺术家",
-        "TALB": "专辑",
-        "TYER": "年份",
-        "TCON": "流派",
-        "TRCK": "音轨",
-        "TCOM": "作曲",
+        "TIT2": "title",
+        "TPE1": "artist",
+        "TALB": "album",
+        "TYER": "year",
+        "TCON": "genre",
+        "TRCK": "track",
+        "TCOM": "composer",
     },
 }
+
+# 统一键名 → 显示名（中文, English）。UI（面板）与 info() 共用，避免三处各写一份。
+TAG_LABELS: dict[str, tuple[str, str]] = {
+    "title": ("标题", "Title"),
+    "artist": ("艺术家", "Artist"),
+    "album": ("专辑", "Album"),
+    "year": ("年份", "Year"),
+    "genre": ("流派", "Genre"),
+    "track": ("音轨", "Track"),
+    "disc": ("碟片", "Disc"),
+    "composer": ("作曲", "Composer"),
+    "publisher": ("发行商", "Publisher"),
+    "key": ("调性", "Key"),
+    "encoder": ("编码设备", "Encoder"),
+    "comment": ("备注", "Comment"),
+    "grouping": ("组名", "Grouping"),
+    "performer": ("表演者", "Performer"),
+    "description": ("描述", "Description"),
+    "copyright": ("版权", "Copyright"),
+    "album_subtitle": ("专辑副标题", "Album Subtitle"),
+    "format": ("格式", "Format"),
+}
+
+
+def tag_label(key: str) -> tuple[str, str]:
+    """元数据键 → (中文, English)；未知键原样返回，方便发现新增的标签。"""
+    return TAG_LABELS.get(key, (key, key))
+
 
 # 各格式的 mime types
 _MIME_TYPES: dict[str, str] = {
@@ -122,7 +151,7 @@ def get_metadata(filepath: str | Path) -> dict[str, Any]:
         - duration: 时长 (秒)
         - channels: 声道数
         - sample_rate: 采样率
-        - title, artist, album, year, genre, track 等
+        - title / artist / album / year / genre / track 等英文键（见 TAG_LABELS）
     """
     filepath = Path(filepath)
     try:

@@ -23,8 +23,8 @@ def test_base_fields_from_container(tagged_audio_path):
     assert md["bitrate"] > 0
 
 
-def test_common_tags_mapped_to_chinese_keys(tagged_audio_path):
-    """UI 与 batch.csv 都按中文键取值，这里的键名一改就是静默空白。"""
+def test_common_tags_mapped_to_english_keys(tagged_audio_path):
+    """键名是对外契约（UI 与 batch.csv 都按它取值）。显示名走 tag_label()。"""
     path = tagged_audio_path({
         "title": "夜曲", "artist": "肖邦", "album": "Nocturnes",
         "date": "2020", "genre": "Classical", "tracknumber": "3",
@@ -32,20 +32,20 @@ def test_common_tags_mapped_to_chinese_keys(tagged_audio_path):
 
     md = get_metadata(path)
 
-    assert md["标题"] == "夜曲"
-    assert md["艺术家"] == "肖邦"
-    assert md["专辑"] == "Nocturnes"
-    assert md["年份"] == "2020"
-    assert md["流派"] == "Classical"
-    assert md["音轨"] == "3"
+    assert md["title"] == "夜曲"
+    assert md["artist"] == "肖邦"
+    assert md["album"] == "Nocturnes"
+    assert md["year"] == "2020"
+    assert md["genre"] == "Classical"
+    assert md["track"] == "3"
 
 
 def test_missing_tags_are_absent_not_blank(tagged_audio_path):
     """缺的标签不写进字典 —— 面板才不会显示一堆空行。"""
     md = get_metadata(tagged_audio_path({"title": "only title"}))
 
-    assert md["标题"] == "only title"
-    for key in ("艺术家", "专辑", "年份", "流派"):
+    assert md["title"] == "only title"
+    for key in ("artist", "album", "year", "genre"):
         assert key not in md
 
 
@@ -55,3 +55,17 @@ def test_non_audio_file_returns_empty(tmp_path):
     path.write_bytes(b"not audio at all")
 
     assert get_metadata(path) == {}
+
+
+def test_every_mapped_key_has_a_display_label():
+    """_MAPS 里出现新键而忘了给显示名，UI 会直接显示英文键名 —— 这里提前拦。"""
+    from spectra.backend.metadata import _MAPS, TAG_LABELS
+
+    mapped = {v for fmt in _MAPS.values() for v in fmt.values()}
+    assert mapped <= set(TAG_LABELS), f"缺少显示名: {mapped - set(TAG_LABELS)}"
+
+
+def test_tag_label_falls_back_to_the_key():
+    from spectra.backend.metadata import tag_label
+    assert tag_label("title") == ("标题", "Title")
+    assert tag_label("brand_new_key") == ("brand_new_key", "brand_new_key")

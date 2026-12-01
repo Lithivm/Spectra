@@ -14,7 +14,7 @@ import numpy as np
 from spectra.lang import t
 
 from .load import load_audio
-from .metadata import get_metadata
+from .metadata import get_metadata, tag_label
 
 _librosa_ready = False
 _librosa_lock = __import__('threading').Lock()
@@ -41,19 +41,6 @@ def _ensure_librosa() -> None:
 # imports moved to function-level, importing the modules is now lightweight.
 from .spectrum import _SpectrumMixin  # noqa: E402
 from .quality import _QualityMixin    # noqa: E402
-
-
-_TAG_TR = {
-    "标题": ("标题", "Title"),
-    "艺术家": ("艺术家", "Artist"),
-    "专辑": ("专辑", "Album"),
-    "年份": ("年份", "Year"),
-    "流派": ("流派", "Genre"),
-    "音轨": ("音轨", "Track"),
-    "碟片": ("碟片", "Disc"),
-    "作曲": ("作曲", "Composer"),
-    "格式": ("格式", "Format"),
-}
 
 
 class AudioAnalyzer(_SpectrumMixin, _QualityMixin):
@@ -124,8 +111,8 @@ class AudioAnalyzer(_SpectrumMixin, _QualityMixin):
             elif np.issubdtype(dtype, np.floating):
                 info[t("位深", "Bit Depth")] = f"{np.finfo(dtype).bits}-bit float"
         if self.metadata:
-            for k in ("标题", "艺术家", "专辑", "年份", "流派"):
-                if self.metadata.get(k):
-                    zh, en = _TAG_TR.get(k, (k, k))
-                    info[t(zh, en)] = self.metadata[k]
+            for key in ("title", "artist", "album", "year", "genre"):
+                if self.metadata.get(key):
+                    zh, en = tag_label(key)
+                    info[t(zh, en)] = self.metadata[key]
         return info

@@ -323,8 +323,8 @@ class TestFlattenAnalysis:
 
         md = {"format": "WAV", "duration": 10.0, "sample_rate": 48000,
               "channels": 2, "bitrate": 1536000,
-              "标题": "Test", "艺术家": "Artist", "专辑": "Album",
-              "年份": "2024", "流派": "Rock", "音轨": "1"}
+              "title": "Test", "artist": "Artist", "album": "Album",
+              "year": "2024", "genre": "Rock", "track": "1"}
         qa = {
             "peak_db": -0.5, "rms": 0.3,
             "clipping": {"ok": True, "count": 0, "longest_ms": 0},
