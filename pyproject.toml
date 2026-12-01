@@ -7,19 +7,25 @@ name = "spectra"
 version = "1.5.0"
 description = "本地音频分析工具：元数据 + 频谱图可视化"
 requires-python = ">=3.10"
+# 上界是硬性约束，不是保守习惯：librosa 1.0 删掉了 set_fftlib（core._ensure_librosa
+# 直接用），av 的大版本会动 frame 布局 API。下界由 deps-min CI job 验证。
+# 升级任何一条都要单独跑对拍（mel 口径、真峰值、声道解包）。
 dependencies = [
-    "PyQt6>=6.6",
-    "mutagen>=1.47",
-    "librosa>=0.10",
-    "numpy>=1.24",
-    "scipy>=1.11",
-    "soundfile>=0.12",
-    "pyfftw>=0.14",
-    "av>=12.0",
-    "pyloudnorm>=0.1.0",
-    "sounddevice>=0.4",
-    "PyOpenGL>=3.1",
+    "PyQt6>=6.6,<7",
+    "mutagen>=1.47,<2",
+    "librosa>=0.10,<1.0",
+    "numpy>=1.24,<3",
+    "scipy>=1.11,<2",
+    "soundfile>=0.12,<1",
+    "pyfftw>=0.14,<1",
+    "av>=12.0,<18",
+    "pyloudnorm>=0.1,<1",
+    "sounddevice>=0.4,<1",
+    "PyOpenGL>=3.1,<4",
 ]
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "pytest-cov>=4", "ruff>=0.4"]
 
 [project.gui-scripts]
 spectra = "spectra.__main__:main"
