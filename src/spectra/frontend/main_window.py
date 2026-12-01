@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from typing import Any
 
-from PyQt6.QtCore import QEvent, QThread, QSettings, Qt, QTimer
+from PyQt6.QtCore import QThread, QSettings, Qt, QTimer
 from PyQt6.QtGui import (
     QDragEnterEvent, QDropEvent, QFontMetrics,
 )
@@ -28,7 +28,7 @@ from spectra.frontend.output_channel import OutputChannelMixin
 from spectra.frontend.toolbar import ToolbarMixin
 from spectra.frontend.playback_engine import PlaybackEngine
 from spectra.frontend.slider import _PlaybackSlider
-from spectra.frontend.window_chrome import _card, _RootWidget, handle_frameless_press
+from spectra.frontend.window_chrome import _card, _RootWidget
 from spectra.frontend.workers import (
     _BatchWorker, _LoadWorker, _PreloadWorker, _ProbeWorker, _QualityWorker,
     _SpectrumWorker, _shutdown_worker, _start_worker, safe_slot,
@@ -681,13 +681,6 @@ class MainWindow(QMainWindow, ToolbarMixin, OutputChannelMixin):
         if qa and "upsampling" in qa:
             cutoff = qa["upsampling"].get("cutoff_hz")
             self._spec.set_cutoff_line(cutoff)
-
-    def eventFilter(self, obj, event) -> bool:
-        """状态栏铺到窗口底边，底边缩放要靠它转发（见 window_chrome.handle_frameless_press）。"""
-        if obj is self.statusBar() and event.type() == QEvent.Type.MouseButtonPress:
-            if handle_frameless_press(obj, event):
-                return True
-        return super().eventFilter(obj, event)
 
     def _flash_status(self, message: str, ms: int = 2500) -> None:
         """状态栏临时消息（toast-lite）：不动布局、不弹框，到期恢复文件信息。

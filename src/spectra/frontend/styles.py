@@ -86,9 +86,10 @@ CORNER_LG = 12   # cards / dialogs
 SIDE = 36        # Y-axis width == colorbar width (single alignment constant)
 BTN_H = 32       # unified toolbar control height
 # 窗口最小尺寸：再小工具栏会挤成一团、右面板会截字
-# 最小窗口：刻意低于内容的自然宽度（工具栏 ~1478px），靠 elide 收缩 ——
-# 否则 1366×768 的笔记本屏上窗口比屏幕还宽，连缩放都没法试。
-MIN_WINDOW_W = 1024
+# 最小窗口：**实测值**，不是拍脑袋。工具栏在紧凑模式下（隐藏字段名标签/分隔线、
+# 下拉收窄）布局最小宽度 = 1108px，取整到 1112。声明得比这更小时 Qt 也做不到，
+# 表现就是"窗口在窄屏上根本缩不下去"（tests/test_window_chrome.py 钉着这条）。
+MIN_WINDOW_W = 1112
 MIN_WINDOW_H = 600
 
 
@@ -185,7 +186,7 @@ def combo_qss() -> str:
     return (
         f"QComboBox {{ background: {BG_BASE}; border: 1px solid {BORDER_MID};"
         f" border-radius: {CORNER_SM}px; color: {TEXT_PRI};"
-        f" padding: 0 {SPACE_2}px; font-size: {FS_BODY}px; min-width: 80px; }}"
+        f" padding: 0 {SPACE_2}px; font-size: {FS_BODY}px; }}"
         f" QComboBox:hover {{ border-color: {TEXT_DIM}; }}"
         f" QComboBox:focus {{ border-color: {ACCENT}; }}"
         f" QComboBox:disabled {{ color: {TEXT_DIM}; border-color: {BORDER_SUB}; }}"

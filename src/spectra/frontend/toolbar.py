@@ -11,8 +11,7 @@ from pathlib import Path
 from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtGui import QFont, QKeySequence, QPixmap, QShortcut
 from PyQt6.QtWidgets import (
-    QComboBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QStatusBar,
-    QToolButton, QWidget,
+    QComboBox, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QToolButton, QWidget,
 )
 from spectra.backend.palette import PALETTE
 from spectra.frontend.icons import icon_dpr, render_icon
@@ -22,7 +21,7 @@ from spectra.frontend.styles import (
     CORNER_LG, CORNER_SM, FONT_MONO, FS_MD, FS_SM, TEXT_DIM, TEXT_PRI, TEXT_SEC,
     btn_qss, label_qss, menu_qss, output_btn_qss, window_btn_qss,
 )
-from spectra.frontend.window_chrome import _TitleBarCard, unique_name
+from spectra.frontend.window_chrome import _StatusBar, _TitleBarCard, unique_name
 from spectra.lang import t
 
 def _toolbar_btn_qss() -> str:
@@ -273,6 +272,12 @@ class ToolbarMixin:
                   self._yscale_label, self._fft_label,
                   sep0, sep1, sep2, sep3, sep4):
             w.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+        # 紧凑模式清单：宽度不够时藏标签/分隔线、收窄下拉，外观在正常宽度下不变
+        card._compact_hide = [self._pal_label, self._mode_label, self._yscale_label,
+                              self._fft_label, sep1, sep2, sep3, sep4]
+        card._compact_combos = [(self._palette_combo, 98), (self._mode_combo, 88),
+                                (self._yscale_combo, 98), (self._fft_combo, 72)]
         self._setup_shortcuts_and_tooltips()
         return card
 
@@ -301,7 +306,7 @@ class ToolbarMixin:
 
     def _create_statusbar(self) -> None:
 
-        sb = QStatusBar()
+        sb = _StatusBar()
         sb.setFixedHeight(24)
         self._zoom_hint = QLabel(
             t("滚轮: 缩放时间  Shift+滚轮: 缩放频率  双击: 重置",
@@ -325,6 +330,4 @@ class ToolbarMixin:
         self._output_label.setStyleSheet(f"color: {TEXT_DIM}; background: transparent;")
         sb.addPermanentWidget(self._output_label)
 
-        # 状态栏铺满窗口底边 —— 不装这个过滤器，底边就完全缩不动
-        sb.installEventFilter(self)
         self.setStatusBar(sb)
