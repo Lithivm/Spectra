@@ -9,19 +9,8 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "deps"
-    # 大版本单独看：librosa 1.0 删了 set_fftlib、av 大版本会动 frame API，
-    # 这类 PR 必须人工对拍（mel 口径 / 真峰值 / 声道解包），不能顺手合。
-    ignore:
-      - dependency-name: "librosa"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "av"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "numpy"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "scipy"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "PyQt6"
-        update-types: ["version-update:semver-major"]
+    # 不 ignore 大版本：没有上界兜着，大版本 PR 正是我们需要 CI 去跑的那种
+    # （librosa 1.0 就是典型 —— 它删了 set_fftlib，已加兼容层）。
 
   - package-ecosystem: "github-actions"
     directory: "/"

@@ -33,8 +33,7 @@
 ## CI — `.github/workflows/`
 
 - `test`（windows-latest, Python 3.10）：`pip install -e ".[dev]"`（走 pyproject 的版本约束）后 `QT_QPA_PLATFORM=offscreen PYTHONPATH=src pytest tests/ -v`。
-- `deps-min`（独立 workflow，**手动触发**）：装**下限**版本跑全量测试。只在升级依赖或有人报旧版本装不上时点一次。
-- `dependabot`（`.github/dependabot.yml`，每周）：有新版本就开 PR，CI 在 PR 上验。大版本更新被 ignore —— librosa 1.0 / av 大版本这类必须人工对拍。
+- `dependabot`（`.github/dependabot.yml`，每周）：有新版本（含大版本）就开 PR，CI 在 PR 上验。
 - `lint`（ubuntu-latest）：`ruff check --select=E,F,W --ignore=E501,E402,F405,F403 .`。
 - 测试文件：`test_analyzer.py`（算法）、`test_main_window.py`（UI slot）、`test_playback.py`（播放引擎）、`test_output_devices.py`（通道数据层，脱机）、`test_scales.py`（mel 常量）、`test_worker_lifetime.py`（worker 收尾时序）、`test_load.py` + `test_load_fallback.py`（解码契约与 ffmpeg 兜底）、`test_metadata.py`（标签映射）、`test_core_load.py`（门面集成）、`test_view_and_branches.py`（视图数学与极值分支）、`test_anim.py`（动效语义）。
 - **仓库不放音频素材**：`tests/conftest.py` 的 `audio_path` / `tagged_audio_path` 现场写临时文件（声道数、subtype、任意声道数组都可指定）。
@@ -49,11 +48,15 @@
 
 ## 依赖策略
 
-`pyproject.toml` 里每条依赖都写了**上界**（`librosa<1.0`、`av<18`、`numpy<3`、`scipy<2`、`PyQt6<7` …）。原因不是保守：上界缺失时，`pip install` 会取到当天最新版，而最新版已经破过我们的代码（见下）。日常的"上界内出了新版会不会破我"由 dependabot 开 PR 验证；下界是手动 `deps-min` 的活（没人会装下界，不值得定时跑）。
+**只写下界，不写上界。** 理由：
 
-升级任何一条上界都要**单独**跑对拍：mel 口径（`tests/test_scales.py`）、真峰值/LUFS（`test_analyzer.py`）、声道解包（`test_load.py`），并更新这里的原因说明。
+- 发出去的 exe 是 PyInstaller 冻结依赖，终端用户完全不经过 pip —— 上界对用户没有意义。
+- 开发者与 CI 装的都是"下界内的最新版"，破了就是 CI 红 → 修代码。**测试才是防线，版本号不是**：上界不会阻止破坏，只会把"何时发现"推迟到改 pyproject 的那天，同时制造依赖冲突。
+- 真要可复现构建，正确的工具是发布时的锁文件/冻结产物，而不是在 `pyproject.toml` 里猜未来。
+
+新版本破我们的典型例子（都已处理）：librosa 1.0 删了 `set_fftlib` → `core._ensure_librosa()` 改成 `hasattr` 兼容（1.0 的 FFT 后端不可换，只影响 librosa 自己的 STFT；热路径 `spectrogram_db_streaming` 直接用 pyfftw）。
 
 ## 依赖升级的坑（实测）
 
-- `librosa>=1.0` 删了 `set_fftlib`，`core._ensure_librosa()` 会直接 `AttributeError`（打开任何文件都失败）。要升 librosa 得换成新版挂 FFTW 的方式（或放弃 pyfftw 接线），并且重验 mel 口径。
+- `librosa 1.0` 删了 `set_fftlib`。`core._ensure_librosa()` 现在用 `hasattr` 兼容：1.0 跳过 FFTW 接线（它自己的 FFT 后端不再可换），老版本照旧接。mel 口径不变（仍是 Slaney，`tests/test_scales.py` 对 librosa 默认值做了断言）。实测 1.0.1 下 226 个用例全绿。
 - PyAV 各版本 `frame.to_ndarray()` 对 packed（非 planar）格式一直返回 `(1, samples*channels)`；升级 PyAV 不会替你修正声道解包（`_frame_to_channels()` 按 `is_planar` 分流，见 backend.md）。

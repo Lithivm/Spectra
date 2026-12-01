@@ -21,7 +21,12 @@ _librosa_lock = __import__('threading').Lock()
 
 
 def _ensure_librosa() -> None:
-    """One-time lazy setup: import librosa + pyfftw and wire them together."""
+    """One-time lazy setup: import librosa and (on libs that still support it) wire FFTW.
+
+    librosa 1.0 removed ``set_fftlib`` — its FFT backend is no longer swappable. That
+    only affects librosa's own STFT calls (multi / mel / mfcc); the hot streaming path
+    uses pyfftw directly, so 1.0 just means those slower paths run on numpy/scipy.
+    """
     global _librosa_ready
     if _librosa_ready:
         return
@@ -30,10 +35,12 @@ def _ensure_librosa() -> None:
             return
         import warnings
         import librosa
-        import pyfftw.interfaces.scipy_fft as fftw_scipy
+        set_fftlib = getattr(librosa, "set_fftlib", None)
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", category=FutureWarning)
-            librosa.set_fftlib(fftw_scipy)
+            if set_fftlib is not None:
+                import pyfftw.interfaces.scipy_fft as fftw_scipy
+                set_fftlib(fftw_scipy)
         _librosa_ready = True
 
 
