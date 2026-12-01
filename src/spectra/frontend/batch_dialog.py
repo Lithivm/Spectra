@@ -1,21 +1,26 @@
 """Batch analysis progress dialog."""
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QLabel, QProgressBar,
     QPushButton, QHBoxLayout, QTextEdit,
 )
 from spectra.lang import t
 from spectra.frontend.styles import (
-    BG_SURFACE, BG_RAISED, BG_WELL, BORDER_SUB, BORDER_MID,
-    TEXT_PRI, TEXT_SEC, ACCENT,
-    PRIMARY_HOVER_A, PRIMARY_HOVER_B,
-    CORNER_SM, CORNER_LG, FS_SM, FS_BODY, FS_LG,
+    ACCENT, ACCENT_HOVER, BG_SURFACE, BG_WELL, BORDER_MID, BORDER_SUB,
+    CORNER_LG, CORNER_SM, FONT_MONO, FS_BODY, FS_LG, FS_SM, SPACE_1, SPACE_3,
+    SPACE_4, TEXT_PRI, TEXT_SEC, btn_qss,
 )
 
 
 class BatchProgressDialog(QDialog):
     cancelled = pyqtSignal()
+
+    def keyPressEvent(self, event) -> None:      # Esc = 取消（不是直接关，要发 cancelled）
+        if event.key() == Qt.Key.Key_Escape:
+            self._on_cancel()
+            return
+        super().keyPressEvent(event)
 
     def __init__(self, total: int, parent=None):
         super().__init__(parent)
@@ -24,6 +29,8 @@ class BatchProgressDialog(QDialog):
         self.setWindowTitle(t("批量分析", "Batch Analysis"))
         self.setMinimumSize(480, 340)
         self.setModal(True)
+        # 点遮罩不关（误触会丢进度），只认 Esc 和「取消」
+        self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
         self.setStyleSheet(f"""
             QDialog {{
                 background-color: {BG_SURFACE};
@@ -45,28 +52,16 @@ class BatchProgressDialog(QDialog):
                 font-size: {FS_BODY}px;
             }}
             QProgressBar::chunk {{
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 {PRIMARY_HOVER_A}, stop:1 {PRIMARY_HOVER_B});
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 {ACCENT_HOVER}, stop:1 {ACCENT});
                 border-radius: {CORNER_SM - 1}px;
-            }}
-            QPushButton {{
-                background-color: {BG_RAISED};
-                border: 1px solid {BORDER_MID};
-                border-radius: {CORNER_SM}px;
-                color: {TEXT_SEC};
-                padding: 6px 16px;
-                font-size: {FS_BODY}px;
-            }}
-            QPushButton:hover {{
-                border-color: {ACCENT};
-                color: {TEXT_PRI};
             }}
             QTextEdit {{
                 background-color: {BG_WELL};
                 border: 1px solid {BORDER_MID};
                 border-radius: {CORNER_SM}px;
                 color: {TEXT_SEC};
-                font-family: 'Consolas', monospace;
+                font-family: {FONT_MONO};
                 font-size: {FS_SM}px;
             }}
             QScrollBar:vertical {{
@@ -83,8 +78,9 @@ class BatchProgressDialog(QDialog):
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(12)
+        layout.setContentsMargins(SPACE_4 + SPACE_1, SPACE_4 + SPACE_1,
+                                  SPACE_4 + SPACE_1, SPACE_4 + SPACE_1)
+        layout.setSpacing(SPACE_3)
 
         self._status_label = QLabel(t("正在分析...", "Analyzing..."))
         self._status_label.setStyleSheet(f"font-size: {FS_LG}px; font-weight: 600;")
@@ -107,22 +103,13 @@ class BatchProgressDialog(QDialog):
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
         self._cancel_btn = QPushButton(t("取消", "Cancel"))
+        self._cancel_btn.setStyleSheet(btn_qss("ghost"))
         self._cancel_btn.clicked.connect(self._on_cancel)
         btn_layout.addWidget(self._cancel_btn)
         self._export_btn = QPushButton(t("导出CSV", "Export CSV"))
         self._export_btn.setEnabled(False)
-        self._export_btn.setObjectName("primary")
-        self._export_btn.setStyleSheet(f"""
-            QPushButton#primary {{
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 {PRIMARY_HOVER_A}, stop:1 {PRIMARY_HOVER_B});
-                border: none;
-                color: white;
-                font-weight: 600;
-                border-radius: {CORNER_SM}px;
-                padding: 6px 16px;
-            }}
-        """)
+        self._cancel_btn.setStyleSheet(btn_qss("ghost"))
+        self._export_btn.setStyleSheet(btn_qss("primary"))
         btn_layout.addWidget(self._export_btn)
         layout.addLayout(btn_layout)
 

@@ -284,6 +284,27 @@ class TestToolbar:
         assert isinstance(mw._yscale_combo, QComboBox)
 
 
+class TestStatusFlash:
+    """状态栏临时反馈（保存 PNG / 批量完成）不能永久覆盖文件信息。"""
+
+    def test_flash_then_restore(self, app, monkeypatch):
+        mw = _build_main_window(app, show=False)
+        mw._status_label.setText("原始信息")
+
+        mw._flash_status("已保存  x.png", ms=50)
+        assert mw._status_label.text() == "已保存  x.png"
+
+        mw._restore_status()
+        assert mw._status_label.text() in ("就绪", "原始信息") or mw._status_label.text() == ""
+
+    def test_repeated_flash_reuses_timer(self, app, monkeypatch):
+        mw = _build_main_window(app, show=False)
+        mw._flash_status("a", ms=50)
+        first = mw._status_flash_timer
+        mw._flash_status("b", ms=50)
+        assert mw._status_flash_timer is first
+
+
 class TestVisualUpgrade:
     """Round-4 visual upgrade: generic open_btn, inset well, floor==canvas, brand logo."""
 
@@ -489,11 +510,19 @@ class TestOutputSelection:
         mw, eng = self._window(app, monkeypatch, FakeSettings({"output_channel": target.key}))
         # 窗口窄到装不下「协议 · 独占 · 设备名」→ 设备名被挤掉，但「独占」必须留住
         # （resizeEvent 里做的事就是这一句，隐藏窗口不触发 resizeEvent，所以直接调）
-        mw.resize(170, 300)
+        # 宽度阈值随字体/字号变化而漂移，所以断言的是不变量：任何窄宽度都不许丢「独占」，
+        # 极窄时设备名必须被砍掉。
+        mw.setMinimumSize(0, 0)      # 绕开最小窗口限制，只测缩字逻辑
+        mw.resize(140, 300)
         mw._render_output_text()
         text = mw._output_label.text()
         assert target.device_name not in text
         assert "独占" in text
+
+        for width in (200, 260, 320):
+            mw.resize(width, 300)
+            mw._render_output_text()
+            assert "独占" in mw._output_label.text(), f"width={width} 丢了独占标记"
 
     def test_fallback_reported_not_hidden(self, app, monkeypatch):
         exclusive = by_mode("exclusive")

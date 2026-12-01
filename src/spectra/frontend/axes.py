@@ -16,13 +16,14 @@ import math
 
 import numpy as np
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QImage, QPainter
+from PyQt6.QtGui import QColor, QImage, QPainter
 from PyQt6.QtWidgets import QWidget
 
 from spectra.backend import scales
 from spectra.frontend.styles import (
-    AXIS_TEXT, AXIS_TICK, COLORBAR_BORDER, FONT_FAMILY, FS_SM, FS_XS, SIDE,
+    AXIS_TEXT, AXIS_TICK, COLORBAR_BORDER, FS_SM, FS_XS, SIDE,
 )
+from spectra.frontend.fonts import ui_font
 
 
 class _YAxisWidget(QWidget):
@@ -51,7 +52,7 @@ class _YAxisWidget(QWidget):
         pad_top, pad_bot = 0, 0
         h_eff = h - pad_top - pad_bot
 
-        font = QFont(FONT_FAMILY)
+        font = ui_font(FS_XS)
         font.setPixelSize(FS_XS)
         painter.setFont(font)
 
@@ -155,7 +156,7 @@ class _XAxisWidget(QWidget):
         if rw <= 0:
             return
 
-        font = QFont(FONT_FAMILY)
+        font = ui_font(FS_XS)
         font.setPixelSize(FS_SM)
         painter.setFont(font)
 
@@ -296,7 +297,7 @@ class _ColorBarWidget(QWidget):
         painter.drawRect(bar_x, pad_top, bar_w, h_eff)
 
         # dB ticks
-        font = QFont(FONT_FAMILY)
+        font = ui_font(FS_XS)
         font.setPixelSize(FS_XS)
         painter.setFont(font)
         DB_MIN_V = -120.0

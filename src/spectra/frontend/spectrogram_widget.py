@@ -17,10 +17,9 @@ from PyQt6.QtCore import Qt, QRectF, pyqtSignal
 from PyQt6.QtOpenGLWidgets import QOpenGLWidget
 from OpenGL.GL import *
 from spectra.lang import t
-from spectra.frontend.styles import (  # noqa: F401  (光谱侧仍用部分 token)
-    FONT_FAMILY, FS_XS, FS_SM, FS_LG, SIDE,
-    AXIS_TICK, AXIS_TEXT, COLORBAR_BORDER, CUTOFF_LINE, CURSOR_LINE,
-    OVERLAY_BG, TEXT_SEC, CORNER_MD,
+from spectra.frontend.fonts import ui_font
+from spectra.frontend.styles import (
+    CORNER_MD, CURSOR_LINE, CUTOFF_LINE, FS_LG, FS_SM, FS_XS, OVERLAY_BG, TEXT_SEC,
 )
 from spectra.backend.palette import build_lut_np, is_spectra, get_curve_params
 from spectra.backend import scales
@@ -324,7 +323,7 @@ class SpectrogramGLWidget(QOpenGLWidget):
         painter.setPen(pen)
         painter.drawLine(ml, y, self.width() - mr - 1, y)
 
-        font = QFont(FONT_FAMILY)
+        font = ui_font(FS_XS)
         font.setPixelSize(FS_SM)
         painter.setFont(font)
         painter.setPen(color)

@@ -12,9 +12,10 @@ from typing import Any
 
 from PyQt6.QtCore import QThread, QSettings, Qt, QTimer
 from PyQt6.QtGui import (
-    QDragEnterEvent, QDropEvent,
+    QDragEnterEvent, QDropEvent, QFontMetrics,
 )
 
+from spectra.frontend.fonts import mono_font
 from spectra.frontend.icons import icon_dpr, render_icon
 from PyQt6.QtWidgets import (
     QFileDialog, QHBoxLayout, QVBoxLayout,
@@ -41,12 +42,11 @@ from spectra.frontend.axes import _ColorBarWidget, _XAxisWidget, _YAxisWidget
 from spectra.frontend.spectrogram_widget import SpectrogramGLWidget
 from spectra.frontend.waveform_widget import WaveformWidget
 from spectra.frontend.styles import (
-    BG_BASE, BG_SURFACE, BG_RAISED, BG_CANVAS,
-    BORDER_SUB, BORDER_MID,
-    ACCENT, ACCENT_ALT,
-    PRIMARY_HOVER_A, PRIMARY_HOVER_B,
-    TEXT_PRI, TEXT_SEC, TEXT_DIM,
-    FONT_FAMILY, FS_SM, FS_BODY, FS_MD, FS_LG, CORNER_SM, CORNER_LG, SIDE, CARD_INSET,
+    BG_BASE, BG_CANVAS, BG_SURFACE, BORDER_MID, BORDER_SUB,
+    CARD_INSET, CORNER_LG, CORNER_SM, FONT_MONO, FONT_UI, FS_LG,
+    FS_MD, FS_SM, MIN_WINDOW_H, MIN_WINDOW_W, SIDE, SPACE_2,
+    SPACE_3, TEXT_DIM, TEXT_PRI, TEXT_SEC,
+    combo_qss,
 )
 
 from spectra.lang import t, toggle_lang, on_lang_change
@@ -56,7 +56,7 @@ if TYPE_CHECKING:
 
 APP_STYLESHEET = f"""
 * {{
-    font-family: "{FONT_FAMILY}", "SF Pro Display", sans-serif;
+    font-family: {FONT_UI};
 }}
 QMainWindow {{
     background-color: {BG_BASE};
@@ -68,75 +68,26 @@ QWidget {{
 }}
 QStatusBar {{
     background-color: {BG_SURFACE};
-    color: {TEXT_DIM};
+    color: {TEXT_SEC};
     border-top: 1px solid {BORDER_SUB};
     font-size: {FS_SM}px;
-    font-family: "Consolas", monospace;
-    padding: 0 12px;
+    font-family: {FONT_MONO};
+    padding: 0 {SPACE_3}px;
 }}
-QComboBox {{
-    background-color: {BG_BASE};
-    border: 1px solid {BORDER_MID};
-    border-radius: {CORNER_SM}px;
-    color: {TEXT_PRI};
-    padding: 4px 10px;
-    font-size: {FS_BODY}px;
-    min-width: 80px;
-}}
-QComboBox:hover {{
-    border-color: {ACCENT};
-}}
-QComboBox::drop-down {{
-    border: none;
-    width: 20px;
-}}
-QComboBox QAbstractItemView {{
-    background-color: {BG_RAISED};
-    border: 1px solid {BORDER_MID};
-    border-radius: {CORNER_SM}px;
-    selection-background-color: {ACCENT};
-    selection-color: {ACCENT_ALT};
-    color: {TEXT_PRI};
-    padding: 4px;
-    outline: none;
-}}
-QPushButton {{
-    background-color: {BG_BASE};
-    border: 1px solid {BORDER_MID};
-    border-radius: {CORNER_SM}px;
+QStatusBar QLabel {{
     color: {TEXT_SEC};
-    padding: 5px 16px;
-    font-size: {FS_BODY}px;
-    font-weight: 500;
+    font-size: {FS_SM}px;
+    font-family: {FONT_MONO};
 }}
-QPushButton:hover {{
-    border-color: {ACCENT};
-    color: {TEXT_PRI};
-    background-color: rgba(255, 255, 255, 0.06);
-}}
-QPushButton:pressed {{
-    background-color: rgba(255, 255, 255, 0.12);
-}}
-QPushButton#primary {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 {ACCENT}, stop:1 {ACCENT_ALT});
-    border: none;
-    color: white;
-    font-weight: 600;
-}}
-QPushButton#primary:hover {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 {PRIMARY_HOVER_A}, stop:1 {PRIMARY_HOVER_B});
-    color: white;
-}}
+{combo_qss()}
 QScrollBar:vertical {{
     background: transparent;
-    width: 6px;
+    width: 8px;
     border: none;
 }}
 QScrollBar::handle:vertical {{
     background: {BORDER_MID};
-    border-radius: 3px;
+    border-radius: 4px;
     min-height: 24px;
 }}
 QScrollBar::handle:vertical:hover {{
@@ -151,7 +102,6 @@ QLabel {{
 }}
 """
 
-
 # ── worker 生命周期 ────────────────────────────────────────────────
 # QThread 的 wrapper 被 GC 时 sip 会直接 ~QThread —— 线程还在跑就析构是原生崩溃
 # （access violation，不是 Python 异常）。测试/关窗时窗口对象说散就散，而 preload
@@ -160,6 +110,7 @@ class MainWindow(QMainWindow, ToolbarMixin, OutputChannelMixin):
     def __init__(self, settings: Any | None = None, playback: Any | None = None) -> None:
         super().__init__()
         self.setAcceptDrops(True)
+        self.setMinimumSize(MIN_WINDOW_W, MIN_WINDOW_H)
         self._title = "Spectra"
         self._current_path: Path | None = None
         self._spectrum_worker: _SpectrumWorker | None = None
@@ -218,20 +169,20 @@ class MainWindow(QMainWindow, ToolbarMixin, OutputChannelMixin):
         root.setStyleSheet(f"background: {BG_BASE};")
         self.setCentralWidget(root)
         root_layout = QVBoxLayout(root)
-        root_layout.setContentsMargins(12, 12, 12, 12)
-        root_layout.setSpacing(10)
+        root_layout.setContentsMargins(SPACE_3, SPACE_3, SPACE_3, SPACE_3)
+        root_layout.setSpacing(SPACE_3)
 
         # 顶部工具条 — 贯穿整个窗口宽度，右侧按钮落在窗口右边缘
         root_layout.addWidget(self._make_toolbar())
 
         # 下部：左侧卡片 + 右侧元数据面板
         bottom_layout = QHBoxLayout()
-        bottom_layout.setSpacing(10)
+        bottom_layout.setSpacing(SPACE_3)
         bottom_layout.setContentsMargins(0, 0, 0, 0)
 
         # 左侧
         left_layout = QVBoxLayout()
-        left_layout.setSpacing(10)
+        left_layout.setSpacing(SPACE_3)
         left_layout.setContentsMargins(0, 0, 0, 0)
 
         # 波形卡片 — left/right margins align with spectrogram (y-axis + colorbar)
@@ -278,7 +229,8 @@ class MainWindow(QMainWindow, ToolbarMixin, OutputChannelMixin):
         self._filename_widget = QLabel()
         self._filename_widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._filename_widget.setStyleSheet(
-            f"color: {TEXT_DIM}; font-size: 11px; background: transparent;")
+            f"color: {TEXT_SEC}; font-size: {FS_SM}px; font-family: {FONT_MONO};"
+            f" background: transparent;")
         _grid.addWidget(self._filename_widget, 0, 0, 1, 3)
 
         # Row 1
@@ -295,10 +247,10 @@ class MainWindow(QMainWindow, ToolbarMixin, OutputChannelMixin):
         self._empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._empty_hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._empty_hint.setStyleSheet(
-            f"color: {TEXT_SEC}; font-family: '{FONT_FAMILY}'; font-size: {FS_LG}px;")
+            f"color: {TEXT_SEC}; font-size: {FS_LG}px; background: transparent; border: none;")
         self._empty_hint.setText(
-            t("拖入音频文件，或按 Ctrl+O 打开",
-              "Drop an audio file here, or press Ctrl+O"))
+            t("把音频文件拖到这里\n或按 Ctrl+O 打开",
+              "Drop an audio file here\nor press Ctrl+O"))
         _grid.addWidget(self._empty_hint, 1, 1)
 
         self._colorbar = _ColorBarWidget()
@@ -332,10 +284,15 @@ class MainWindow(QMainWindow, ToolbarMixin, OutputChannelMixin):
         # Floating cursor info label — child of spec_card, positioned at cursor x
         self._cursor_label = QLabel(spec_card)
         self._cursor_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        _cursor_font = mono_font(FS_SM)
+        self._cursor_label.setFont(_cursor_font)
+        # 定宽：读数位数变化时框不抖（按最长模板量一次）
+        self._cursor_label.setMinimumWidth(
+            QFontMetrics(_cursor_font).horizontalAdvance("00:00.0 · 00.0 kHz · -000.0 dB") + 2 * SPACE_2)
         self._cursor_label.setStyleSheet(
-            f"color: {TEXT_PRI}; font-size: {FS_BODY}px; font-family: 'Consolas', monospace;"
-            f" background: transparent; border: 1px solid {BORDER_SUB};"
-            f" border-radius: {CORNER_SM}px; padding: 2px 8px;"
+            f"color: {TEXT_PRI}; font-size: {FS_SM}px; font-family: {FONT_MONO};"
+            f" background: transparent; border: 1px solid {BORDER_MID};"
+            f" border-radius: {CORNER_SM}px; padding: 2px {SPACE_2}px;"
         )
         self._cursor_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._cursor_label.hide()
@@ -352,6 +309,7 @@ class MainWindow(QMainWindow, ToolbarMixin, OutputChannelMixin):
         self._playback.output_ready.connect(self._on_output_ready)
         self._slider_dragging = False
         self._was_playing_before_drag = False
+        self._status_flash_timer: QTimer | None = None
 
         # Cursor coordinate info — floating label above spectrogram
         self._spec.cursor_info.connect(self._on_cursor_info)
@@ -724,6 +682,27 @@ class MainWindow(QMainWindow, ToolbarMixin, OutputChannelMixin):
             cutoff = qa["upsampling"].get("cutoff_hz")
             self._spec.set_cutoff_line(cutoff)
 
+    def _flash_status(self, message: str, ms: int = 2500) -> None:
+        """状态栏临时消息（toast-lite）：不动布局、不弹框，到期恢复文件信息。
+
+        为什么不用 QMessageBox：保存 PNG / 批量完成这类"成功"反馈弹框会打断操作；
+        失败才需要用户确认。
+        """
+        self._status_label.setText(message)
+        if self._status_flash_timer is None:
+            self._status_flash_timer = QTimer(self)
+            self._status_flash_timer.setSingleShot(True)
+            self._status_flash_timer.timeout.connect(self._restore_status)
+        self._status_flash_timer.start(ms)
+
+    def _restore_status(self) -> None:
+        if self._current_path:
+            info = self._analyzer.info() if self._analyzer else {}
+            self._status_label.setText(" · ".join(
+                str(v) for v in list(info.values())[:2] if v))
+        else:
+            self._status_label.setText(t("就绪", "Ready"))
+
     def _on_save_screenshot(self) -> None:
         if not self._spec:
             return
@@ -736,7 +715,7 @@ class MainWindow(QMainWindow, ToolbarMixin, OutputChannelMixin):
             img = self._spec.grabFramebuffer()
             if img:
                 img.save(path_str, "PNG")
-            self._status_label.setText(f"{t('已保存', 'Saved')}  {path_str}")
+            self._flash_status(f"{t('已保存', 'Saved')}  {path_str}")
 
     def _start_batch_analysis(self, files: list[Path]) -> None:
         from spectra.frontend.batch_dialog import BatchProgressDialog

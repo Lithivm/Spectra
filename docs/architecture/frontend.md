@@ -22,6 +22,45 @@ mixin 的代价是属性耦合：`ToolbarMixin` / `OutputChannelMixin` 不持有
 读写宿主窗口的 `self._*`。每个 mixin 的模块 docstring 列出了它依赖的属性 —— 加字段时
 同步更新那份清单，别让契约只活在代码里。
 
+
+## 设计系统（token 与组件样式的单一来源）
+
+`styles.py` 是颜色的唯一来源，`fonts.py` 负责把字体栈装进 `QFont`（QSS 用字符串栈，
+`QPainter` 用 `QFont.setFamilies()`）。规则不是审美偏好，每一条都有可验证的后果：
+
+1. **灰阶必须中性（R=G=B）**。历史问题：底偏冷（`R34 G37 B38`）、字偏暖（`R240 G237 B232`），
+   画面发闷。语义色（成功/警告/错误）保留色相 —— 它们是信号，不是背景。
+2. **单一强调色**（暖金 `ACCENT`）。界面上任何一处金色都意味着"主路径 / 选中态"。
+   播放线刻意用中性白（`PLAY_CURSOR`）而不是强调色：它压在彩色声谱图上，金色会糊。
+3. **层级靠字重，不靠字号**：正文 11 / 次级 11 / 标题 13，用 400 / 600 / 700 拉开；
+   字号最小 10px（轴刻度）。
+4. **间距走 4px 网格**（`SPACE_1..6` = 4/8/12/16/24/32），布局里不写裸数字。
+5. **等宽数字**：数值列用 `FONT_MONO` 并右对齐；cursor 读数定宽（位数变了框不跳）。
+6. **对比度有下限**：正文 ≥12:1、次级 ≥6.5、三级（功能标签）≥4.5；描边 ≥1.3（1.04 等于没画）。
+   这些由 `tests/test_contrast.py` 钉住 —— 改 token 会直接红。
+7. **按钮只有三个变体**：`styles.btn_qss("primary" | "default" | "ghost")`，加
+   `window_btn_qss()`（窗口控制，关闭键 hover 变红）。widget 里不再各写一套 QSS。
+
+组件落位：
+
+| 用途 | 取什么 |
+| --- | --- |
+| 主路径操作（打开文件、导出 CSV） | `btn_qss("primary")` |
+| 常规操作（播放、输出通道） | `btn_qss("default")` / `output_btn_qss()` |
+| 低权重（保存 PNG、中/EN、取消、窗口控制） | `btn_qss("ghost")` / `window_btn_qss()` |
+| 下拉框 | 全局 `combo_qss()`（`APP_STYLESHEET` 里注入，含 focus 描边） |
+| 菜单 | `menu_qss()`（QMenu 不吃全局样式） |
+| 工具栏里的控件名 | `label_qss()`（`TEXT_DIM`，5.1:1） |
+
+**没有 focus-visible 概念**：Qt 只有 `:focus`，所以给 combo 设了强调色描边；按钮沿用
+hover 态（`play_btn` 显式 `NoFocus`，因为空格键要触发播放）。
+
+### 看改动效果
+
+`python tools/ui_shot.py out.png` 在 offscreen 平台渲染整窗（自动装系统字体、等淡入动画、
+冲一遍 `deleteLater`）。声谱图区域会是空的（没有 GL 上下文）—— 这工具看的是 chrome、
+排版和配色，不是渲染结果。也可以传第二个参数指定音频文件。
+
 ## 组件树
 
 ```

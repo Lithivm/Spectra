@@ -1,64 +1,201 @@
-"""Spectra design tokens — single source of truth for colors, fonts, geometry.
+"""Spectra design tokens — single source of truth for colors, fonts, geometry, QSS.
 
-Every UI module must pull colors/sizes from here; no raw hex in widgets.
+规则（改这里之前先读 docs/architecture/frontend.md 的「设计系统」一节）：
+
+1. **灰阶必须中性（R=G=B）**。冷暖混用会让画面发闷 —— 历史问题：底色偏冷、文字偏暖。
+2. **单一强调色**（暖金 `ACCENT`）。界面上任何一处金色都意味着"主路径 / 选中态"；
+   其余一律用中性灰阶。语义色（成功/警告/错误）是"信号"，保留各自色相。
+3. **层级靠字重，不靠字号**。正文 11 / 次级 11 / 标题 13，靠 400/600/700 拉开。
+4. **间距走 4px 网格**：`SPACE_1..SPACE_6` = 4/8/12/16/24/32。布局里不写裸数字。
+5. **数字与地址用等宽**（`FONT_MONO`），数值右对齐、定宽 —— 位数变了不跳。
+6. 所有 token 对的对比度下限由 `tests/test_contrast.py` 钉住（灰阶中性性也一起钉）。
 """
 
-# ── Backgrounds ───────────────────────────────────────────────────────────────
-BG_BASE = "#222526"      # window root
-BG_SURFACE = "#303436"  # cards / panels (raised)
-BG_RAISED = "#292d2e"   # hover on surface rows
-BG_WELL = "#1a1d1f"     # sunken wells: progress tracks, code areas, icon buttons
-BG_CANVAS = "#000000"   # spectrogram canvas == LUT flat floor (must stay in sync)
-CARD_INSET = 4          # inset well between card border and content
+# ── Backgrounds（中性灰，R=G=B）───────────────────────────────────────────────
+BG_BASE = "#252525"      # window root / canvas around cards
+BG_SURFACE = "#2F2F2F"   # cards / panels (brighter than base = 层级)
+BG_RAISED = "#3A3A3A"    # hover on surface rows, menu highlight
+BG_WELL = "#1B1B1B"      # sunken wells: progress tracks, code areas, icon buttons
+BG_CANVAS = "#000000"    # spectrogram canvas == LUT flat floor (must stay in sync)
+CARD_INSET = 4           # inset well between card border and content
 
 # ── Borders ───────────────────────────────────────────────────────────────────
-BORDER_SUB = "#2e3133"  # card outlines
-BORDER_MID = "#3d4143"  # inputs / dividers
+BORDER_SUB = "#444444"   # card outlines（≈1.37:1 on surface，看得见）
+BORDER_MID = "#525252"   # inputs / dividers / 控件描边
 
-# ── Accents ───────────────────────────────────────────────────────────────────
-ACCENT = "#F0EDE8"      # warm off-white — primary action & highlights
-ACCENT_ALT = "#1C1B19"     # text on accent surfaces
-PRIMARY_HOVER_A = "#E0B55A"  # gold CTA / progress gradient (packaged build)
-PRIMARY_HOVER_B = "#C89A3A"
+# ── Accent（单一强调色：暖金）────────────────────────────────────────────────
+ACCENT = "#D9A741"           # primary action / selected state / progress fill
+ACCENT_HOVER = "#E4B75C"     # hover 提亮
+ACCENT_DIM = "#B8862A"       # pressed 压暗
+ACCENT_ALT = "#171717"       # text on accent surfaces（金色块上的字）
 
-# ── Status ────────────────────────────────────────────────────────────────────
-ACCENT_GRN = "#34d399"   # success / ok
-ACCENT_AMB = "#F5A623"  # warning
-ACCENT_RED = "#E0554D"  # error / clipping
+# ── Status（语义色，保留色相）────────────────────────────────────────────────
+ACCENT_GRN = "#4ADE80"   # success / ok
+ACCENT_AMB = "#F5B942"   # warning
+ACCENT_RED = "#F47A72"   # error / clipping
 
-# ── Text ──────────────────────────────────────────────────────────────────────
-TEXT_PRI = "#F0EDE8"    # primary text (== ACCENT)
-TEXT_SEC = "#A09D96"    # secondary
-TEXT_DIM = "#5C5952"    # muted / placeholder
+# ── Text（中性灰阶，三级文字都过 AA 4.5:1）──────────────────────────────────
+TEXT_PRI = "#F5F5F5"     # 标题 / 正文
+TEXT_SEC = "#B8B8B8"     # 次级说明（on surface 6.75:1）
+TEXT_DIM = "#A0A0A0"     # 三级：功能标签 / 占位（on surface 5.12:1）
 
 # ── Axis & markers ────────────────────────────────────────────────────────────
-AXIS_TEXT = "#AAA6A1"   # axis tick labels
-AXIS_TICK = "#96918C"   # axis tick marks
+AXIS_TEXT = "#A8A8A8"       # axis tick labels
+AXIS_TICK = "#8E8E8E"       # tick marks
 AXIS_GRID = "rgba(120, 120, 120, 40)"  # grid lines
-COLORBAR_BORDER = "#55534F"
+COLORBAR_BORDER = "#6A6A6A"
 
 CURSOR_LINE = "#FFFFFF"     # hover cursor line (alpha applied at use site)
-PLAY_CURSOR = "#F0EDE8"    # playback position line
-CUTOFF_LINE = ACCENT_RED   # high-freq cutoff annotation
-WAVEFORM_LINE = "#e8e6e2"  # waveform envelope (alpha applied at use site)
+PLAY_CURSOR = "#F0F0F0"     # playback position line（刻意不用强调色：在彩色谱上要中性才看得清）
+CUTOFF_LINE = ACCENT_RED    # high-freq cutoff annotation
+WAVEFORM_LINE = "#E8E8E8"   # waveform envelope (alpha applied at use site)
 
 # ── Overlays & progress ───────────────────────────────────────────────────────
-OVERLAY_BG = "rgba(0, 0, 0, 140)"    # loading overlay scrim
+OVERLAY_BG = "rgba(0, 0, 0, 150)"    # loading overlay scrim
 PROGRESS_FILL = ACCENT               # progress chunk / floating bar fill
 PROGRESS_BG = BG_WELL                # progress track
 
 # ── Font ───────────────────────────────────────────────────────────────────────
-FONT_FAMILY = "Segoe UI"
-FS_XS = 9    # section labels / axis ticks
-FS_SM = 10   # status bar / captions
-FS_BODY = 11 # rows, toolbar labels
+# 显式给 CJK 回退：只写 "Segoe UI" 时，缺 Segoe UI 的环境（CI/无头渲染）会出豆腐块。
+FONT_UI_STACK = ("Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei")
+FONT_MONO_STACK = ("Cascadia Mono", "Consolas", "Courier New")
+# QSS 用整段字体栈（已经是带引号的列表，直接插进 f-string，别再加引号）
+FONT_UI = ", ".join(f'"{f}"' for f in FONT_UI_STACK) + ", sans-serif"
+FONT_MONO = ", ".join(f'"{f}"' for f in FONT_MONO_STACK) + ", monospace"
+FONT_FAMILY = FONT_UI
+
+FS_XS = 10   # axis ticks / section labels / captions
+FS_SM = 11   # status bar / hints
+FS_BODY = 11 # rows / toolbar labels
 FS_MD = 12   # dialog body
-FS_LG = 13   # panel titles
+FS_LG = 13   # panel titles / card titles
 FS_XL = 15   # brand
 
+# ── Spacing（4px 网格）────────────────────────────────────────────────────────
+SPACE_1 = 4
+SPACE_2 = 8
+SPACE_3 = 12
+SPACE_4 = 16
+SPACE_5 = 24
+SPACE_6 = 32
+
 # ── Geometry ───────────────────────────────────────────────────────────────────
-CORNER_SM = 6    # buttons / combos / rows
-CORNER_MD = 8    # floating chips / progress labels
+CORNER_SM = 8    # buttons / combos / inputs / rows
+CORNER_MD = 10   # floating chips / progress labels
 CORNER_LG = 12   # cards / dialogs
 SIDE = 36        # Y-axis width == colorbar width (single alignment constant)
 BTN_H = 32       # unified toolbar control height
+# 窗口最小尺寸：再小工具栏会挤成一团、右面板会截字
+MIN_WINDOW_W = 1024
+MIN_WINDOW_H = 640
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# QSS 工厂 —— 组件样式只在这里定义，widget 里不再各写一套
+# ══════════════════════════════════════════════════════════════════════════════
+
+def btn_qss(variant: str = "default", height: int = BTN_H) -> str:
+    """按钮三变体：primary（主路径）/ default（次要）/ ghost（低权重）。
+
+    primary 用金色渐变 + 深色字；default 是描边块；ghost 无底无边、hover 才出底。
+    禁用态统一用前景降级（Qt 没有 opacity），别用 `color: gray` 这种随手值。
+    """
+    base = (
+        f"QPushButton, QToolButton {{"
+        f" min-height: {height}px; padding: 0 {SPACE_3}px;"
+        f" border-radius: {CORNER_SM}px; font-size: {FS_BODY}px;"
+    )
+    if variant == "primary":
+        return (
+            base
+            + f" border: none; font-weight: 600; color: {ACCENT_ALT};"
+            f" background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+            f" stop:0 {ACCENT_HOVER}, stop:1 {ACCENT}); }}"
+            f" QPushButton:hover, QToolButton:hover {{"
+            f" background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+            f" stop:0 #EFC46E, stop:1 {ACCENT_HOVER}); }}"
+            f" QPushButton:pressed, QToolButton:pressed {{ background: {ACCENT_DIM}; }}"
+            f" QPushButton:disabled, QToolButton:disabled {{"
+            f" background: {BORDER_SUB}; color: {TEXT_DIM}; }}"
+        )
+    if variant == "ghost":
+        return (
+            base
+            + f" border: none; color: {TEXT_SEC}; background: transparent; }}"
+            f" QPushButton:hover, QToolButton:hover {{"
+            f" background: {BG_RAISED}; color: {TEXT_PRI}; }}"
+            f" QPushButton:pressed, QToolButton:pressed {{ background: {BG_WELL}; }}"
+            f" QPushButton:disabled, QToolButton:disabled {{ color: {TEXT_DIM}; }}"
+        )
+    return (
+        base
+        + f" border: 1px solid {BORDER_MID}; color: {TEXT_PRI}; background: {BG_BASE}; }}"
+        f" QPushButton:hover, QToolButton:hover {{"
+        f" border-color: {ACCENT}; color: {TEXT_PRI}; }}"
+        f" QPushButton:pressed, QToolButton:pressed {{ background: {BG_RAISED}; }}"
+        f" QPushButton:disabled, QToolButton:disabled {{"
+        f" border-color: {BORDER_SUB}; color: {TEXT_DIM}; }}"
+    )
+
+
+def window_btn_qss(danger: bool = False) -> str:
+    """无边框窗口控制（— □ ×）：ghost 变体，关闭键 hover 变红。"""
+    hover = (
+        f" background: {ACCENT_RED}; color: #FFFFFF; border-radius: {CORNER_SM}px; }}"
+        if danger else
+        f" background: {BG_RAISED}; color: {TEXT_PRI}; border-radius: {CORNER_SM}px; }}"
+    )
+    return (
+        f"QPushButton {{ color: {TEXT_SEC}; background: transparent; border: none;"
+        f" border-radius: {CORNER_SM}px; }}"
+        f"QPushButton:hover {{{hover}"
+        f"QPushButton:pressed {{ background: {BG_WELL}; }}"
+    )
+
+
+def output_btn_qss() -> str:
+    """输出通道按钮：定宽、左侧对齐、hover 有底色（只改描边太弱）。"""
+    return (
+        f"QToolButton {{ color: {TEXT_PRI}; background: {BG_BASE};"
+        f" border: 1px solid {BORDER_MID}; border-radius: {CORNER_SM}px;"
+        f" padding: 0 {SPACE_2}px; font-size: {FS_MD}px; text-align: left; }}"
+        f" QToolButton:hover {{ background: {BG_RAISED}; border-color: {ACCENT}; }}"
+        f" QToolButton:pressed {{ background: {BG_SURFACE}; border-color: {ACCENT}; }}"
+    )
+
+
+def menu_qss() -> str:
+    """QMenu 不在全局样式表里，得自带（分组表头是 disabled item）。"""
+    return (
+        f"QMenu {{ background: {BG_SURFACE}; border: 1px solid {BORDER_MID};"
+        f" border-radius: {CORNER_SM}px; padding: {SPACE_1}px; font-size: {FS_MD}px; }}"
+        f" QMenu::item {{ color: {TEXT_PRI}; background: transparent;"
+        f" padding: 6px 18px 6px 10px; border-radius: {CORNER_SM}px; }}"
+        f" QMenu::item:selected {{ background: {BG_RAISED}; color: {ACCENT}; }}"
+        f" QMenu::item:disabled {{ color: {TEXT_DIM}; font-weight: 600; }}"
+    )
+
+
+def combo_qss() -> str:
+    """下拉框：与按钮同高同圆角；focus 出强调色描边（Qt 无 :focus-visible）。"""
+    return (
+        f"QComboBox {{ background: {BG_BASE}; border: 1px solid {BORDER_MID};"
+        f" border-radius: {CORNER_SM}px; color: {TEXT_PRI};"
+        f" padding: 0 {SPACE_2}px; font-size: {FS_BODY}px; min-width: 80px; }}"
+        f" QComboBox:hover {{ border-color: {TEXT_DIM}; }}"
+        f" QComboBox:focus {{ border-color: {ACCENT}; }}"
+        f" QComboBox:disabled {{ color: {TEXT_DIM}; border-color: {BORDER_SUB}; }}"
+        f" QComboBox::drop-down {{ border: none; width: 18px; }}"
+        f" QComboBox QAbstractItemView {{ background: {BG_RAISED};"
+        f" border: 1px solid {BORDER_MID}; border-radius: {CORNER_SM}px;"
+        f" selection-background-color: {ACCENT}; selection-color: {ACCENT_ALT};"
+        f" color: {TEXT_PRI}; padding: {SPACE_1}px; outline: none; }}"
+    )
+
+
+def label_qss(color: str = TEXT_DIM, size: int = FS_SM, weight: int = 400) -> str:
+    """工具栏里那些"控件名"标签（调色板/模式/刻度）—— 它们是功能标签，不是装饰。"""
+    return (
+        f"color: {color}; font-size: {size}px; font-weight: {weight};"
+        f" background: transparent; border: none;"
+    )

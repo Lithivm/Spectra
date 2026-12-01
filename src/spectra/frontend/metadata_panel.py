@@ -22,7 +22,7 @@ from spectra.frontend.styles import (
     BORDER_SUB, BORDER_MID,
     ACCENT, ACCENT_GRN, ACCENT_RED, ACCENT_AMB,
     TEXT_PRI, TEXT_SEC, TEXT_DIM,
-    FONT_FAMILY, FS_XS, FS_BODY, FS_MD, FS_LG,
+    FS_XS, FS_BODY, FS_MD, FS_LG, FONT_MONO, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
     CORNER_LG,
 )
 
@@ -30,14 +30,13 @@ from spectra.frontend.styles import (
 def _section_label(text: str) -> QLabel:
     lbl = QLabel(text)
     lbl.setStyleSheet(f"""
-        color: {TEXT_DIM};
+        color: {TEXT_SEC};
         font-size: {FS_XS}px;
-        letter-spacing: 1.5px;
-        font-weight: 600;
-        padding: 14px 16px 6px 16px;
+        letter-spacing: 1.2px;
+        font-weight: 700;
+        padding: {SPACE_3}px {SPACE_4}px {SPACE_1}px {SPACE_4}px;
         background: transparent;
         border: none;
-        font-family: '{FONT_FAMILY}';
     """)
     return lbl
 
@@ -64,8 +63,8 @@ class _Row(QWidget):
             }}
         """)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 5, 16, 5)
-        layout.setSpacing(8)
+        layout.setContentsMargins(SPACE_4, SPACE_1, SPACE_4, SPACE_1)
+        layout.setSpacing(SPACE_2)
 
         self._key_label = QLabel(key)
         self._key_label.setStyleSheet(f"""
@@ -82,7 +81,7 @@ class _Row(QWidget):
         self._value_label.setStyleSheet(f"""
             color: {value_color};
             font-size: {FS_BODY}px;
-            font-family: 'Consolas', monospace;
+            font-family: {FONT_MONO};
             background: transparent;
             border: none;
         """)
@@ -93,11 +92,24 @@ class _Row(QWidget):
         layout.addWidget(self._value_label, stretch=1)
         # 占位 — 与 _AnalysisRow 的指示点对齐
         layout.addSpacing(20)
+        self._apply_value_alignment(value)
+
+    def _apply_value_alignment(self, value: str) -> None:
+        """数值右对齐 + 等宽（位数不同也能按小数点扫）；文本左对齐。
+
+        "数值"的判据是不含 CJK 且含数字 —— 日期、时长、采样率、LUFS 都会命中，
+        作曲家/专辑名这种不会。
+        """
+        numeric = any(ch.isdigit() for ch in value) and not any(
+            "一" <= ch <= "鿿" for ch in value)
+        align = (Qt.AlignmentFlag.AlignRight if numeric else Qt.AlignmentFlag.AlignLeft)
+        self._value_label.setAlignment(align | Qt.AlignmentFlag.AlignVCenter)
 
     def set_texts(self, key: str, value: str) -> None:
         """Update labels in-place (for language switch)."""
         self._key_label.setText(key)
         self._value_label.setText(value)
+        self._apply_value_alignment(value)
 
 
 class _AnalysisRow(QWidget):
@@ -116,8 +128,8 @@ class _AnalysisRow(QWidget):
             }}
         """)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 6, 16, 6)
-        layout.setSpacing(8)
+        layout.setContentsMargins(SPACE_4, SPACE_1, SPACE_4, SPACE_1)
+        layout.setSpacing(SPACE_2)
 
         self._key_label = QLabel(key)
         self._key_label.setStyleSheet(f"""
@@ -134,11 +146,12 @@ class _AnalysisRow(QWidget):
         self._value_label.setStyleSheet(f"""
             color: {TEXT_PRI if ok else (ACCENT_AMB if warn else ACCENT_RED)};
             font-size: {FS_BODY}px;
-            font-family: 'Consolas', monospace;
+            font-family: {FONT_MONO};
             background: transparent;
             border: none;
         """)
         self._value_label.setWordWrap(True)
+        self._value_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self._value_label, stretch=1)
 
         # 状态点 — 靠右垂直居中对齐
@@ -154,10 +167,22 @@ class _AnalysisRow(QWidget):
         dot.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(dot)
 
+    def _apply_value_alignment(self, value: str) -> None:
+        """数值右对齐 + 等宽（位数不同也能按小数点扫）；文本左对齐。
+
+        "数值"的判据是不含 CJK 且含数字 —— 日期、时长、采样率、LUFS 都会命中，
+        作曲家/专辑名这种不会。
+        """
+        numeric = any(ch.isdigit() for ch in value) and not any(
+            "一" <= ch <= "鿿" for ch in value)
+        align = (Qt.AlignmentFlag.AlignRight if numeric else Qt.AlignmentFlag.AlignLeft)
+        self._value_label.setAlignment(align | Qt.AlignmentFlag.AlignVCenter)
+
     def set_texts(self, key: str, value: str) -> None:
         """Update labels in-place (for language switch)."""
         self._key_label.setText(key)
         self._value_label.setText(value)
+        self._apply_value_alignment(value)
 
 
 class MetadataPanel(QWidget):

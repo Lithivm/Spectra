@@ -3,11 +3,12 @@
 import numpy as np
 
 from PyQt6.QtWidgets import QWidget
-from PyQt6.QtGui import QPainter, QColor, QBrush, QPolygonF, QFont
+from PyQt6.QtGui import QPainter, QColor, QBrush, QPolygonF
 from spectra.lang import t, on_lang_change
 from spectra.frontend.styles import (
-    BORDER_MID, WAVEFORM_LINE, FONT_FAMILY, FS_LG,
+    BORDER_MID, FS_LG, FS_XS, WAVEFORM_LINE,
 )
+from spectra.frontend.fonts import ui_font
 from PyQt6.QtCore import Qt, QRectF, QPointF
 
 _ENVELOPE_SIZE = 4096
@@ -131,7 +132,7 @@ class WaveformWidget(QWidget):
 
     def _draw_empty(self, painter, rect):
         painter.setPen(QColor(BORDER_MID))
-        font = QFont(FONT_FAMILY)
+        font = ui_font(FS_XS)
         font.setPixelSize(FS_LG)
         painter.setFont(font)
         painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, t("波形图 — 打开音频文件查看", "Waveform — open an audio file to view"))
