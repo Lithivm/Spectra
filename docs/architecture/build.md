@@ -47,4 +47,4 @@
 ## 依赖升级的坑（实测）
 
 - `librosa>=1.0` 删了 `set_fftlib`，`core._ensure_librosa()` 会直接 `AttributeError`。要升 librosa 得换成新版挂 FFTW 的方式（或放弃 pyfftw 接线）。
-- PyAV 各版本 `frame.to_ndarray()` 对 packed（非 planar）格式一直返回 `(1, samples*channels)`；升级 PyAV 不会替你修正声道解包，见 backend.md 的已知缺陷。
+- PyAV 各版本 `frame.to_ndarray()` 对 packed（非 planar）格式一直返回 `(1, samples*channels)`；升级 PyAV 不会替你修正声道解包（`_frame_to_channels()` 按 `is_planar` 分流，见 backend.md）。

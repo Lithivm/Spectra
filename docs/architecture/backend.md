@@ -23,8 +23,9 @@ load_audio(path) -> (data: (channels, samples) float32, sample_rate, source_form
 ```
 
 - 主路径 PyAV：按帧解码、目标数组预分配、逐块拷贝（不用 `concatenate` 的临时拷贝）。
+- **packed vs planar**：PyAV 的 `frame.to_ndarray()` 对 packed 格式（`s16` / `flt` 这类交织布局，所有 PCM 格式都这样）返回 `(1, samples*channels)`，planar 格式（`s16p` / `fltp`）才是 `(channels, samples)`。`_frame_to_channels()` 按 `frame.format.is_planar` 分流，packed 走 `reshape(-1, ch).T`。不拆就会解成双倍长度的单声道（`tests/test_load.py` 钉死）。声道数由帧布局决定，中途变化只记日志并跳过该帧。
 - PyAV 失败 → `ffprobe` 探参数 + `ffmpeg -f f32le pipe:1` 子进程兜底，`source_format` 返回 `None`。
-- `source_format` = 首帧 `frame.format.name`（如 `s16` / `s16p` / `flt`），只对非 float32 帧记录；削波判定靠它算 LSB。
+- `source_format` = 首帧 `frame.format.name`，只对非 float32 帧记录（float 源没有量化步长可算，削波走 0.9999 门限）；削波判定靠它算 LSB。
 - 支持：FLAC / OPUS / WAV / MP3 / M4A / AAC / WMA / APE / OGG / TTA / AIFF（`SUPPORTED_EXTENSIONS`）。
 
 ## 元数据 — `metadata.py`
@@ -41,9 +42,13 @@ mutagen 多格式解析，键用中文字符串（`"标题"`、`"艺术家"`…�
 
 ### 多分辨率（`multi`）
 
-三频段重叠拼接，固定 hop 512：低频 0–320 Hz（`n_fft=8192`）、中频 320–2800 Hz（`2048`）、高频 2800 Hz–Nyquist（`512`）。
+三频段重叠拼接：低频 0–320 Hz（`n_fft=8192`）、中频 320–2800 Hz（`2048`）、高频 2800 Hz–Nyquist（`512`）。
 
 三频段统一落到最细的公共行网格（`n_fft=8192` 的 4097 行，间距 `sr/8192`）：各频段按最近行映射，重叠区逐行取 max。换成网格的理由：早期版本把三段的行首尾相接，`freqs` 在段边界会倒退（48 kHz 文件在第 54、178 行），Y 轴和 cursor 读到错频率；网格版 `freqs` 严格单调，shader 也不用按行查 LUT。
+
+**hop 与内存**：hop = `max(512, ceil(n / TARGET_FRAMES))`。固定 512 会让 10 分钟曲目攒出 4097 × 51700 的网格（847 MB），在 8 GB 机器上直接 MemoryError。
+
+**分块**：每个频段按 512 列一块、`center=False` 跑在预 pad 过的整段信号上，块起点偏移 `pad − n_fft//2`，让每一列保持它在 `center=True` 下应有的窗中心；结果用 rolling max 累进 `acc`。只有 `(n_rows, n_cols)` 的累加器随曲目长度增长。
 
 ### 相位重分配（`reassign`）
 
@@ -95,14 +100,17 @@ LINEAR_CURVE  = {"power": 1.0, "lo": 0.0,  "span": 1.0}
 
 4 分钟 44.1 kHz 立体声（84.7 MB float32）：
 
-| 操作 | 耗时 |
-| --- | --- |
-| 流式 STFT（standard，UI 路径） | 1.6 s |
-| `analyze_quality()` | 10.3 s（1 分钟素材 2.6 s，线性） |
+| 操作 | 耗时 | 峰值内存 |
+| --- | --- | --- |
+| 流式 STFT（standard，UI 路径） | 1.6 s | — |
+| `multi` | 8.6 s | +0.73 GB |
+| `reassign` | 9.5 s | +2.05 GB |
+| `analyze_quality()` | 10.3 s（1 分钟素材 2.6 s，线性） | — |
+
+10 分钟素材：`multi` 5.5 s / +0.76 GB（hop 自适应后列数仍封顶 16384），`reassign` 8.9 s / +2.11 GB。`reassign` 要同时持有 `X`/`D`/`C` 三份 STFT 加 float64 的 `f_hat`/`t_hat`，2 GB 是这条路径的固有代价。
 
 cProfile 显示 >95% 时间在 numpy/scipy C 内核里（`np.correlate`、`scipy.signal.lfilter`、`scipy.signal.spectrogram`、`r2c` FFT），Python 层开销可忽略。想加速只能改算法（少几趟遍历、按声道并行），换语言没用。
 
-## 已知缺陷（2026-12 实测，待修）
+## dB 转换
 
-- **`spectrogram_db()` 的时间轴尾组**：`times[tail:].mean(axis=1, keepdims=True)`（`spectrum.py:183`）对 1-D 数组用 `axis=1`，只要列数超 `TARGET_FRAMES` 就抛 `AxisError`。`multi` / `reassign` 因此对 >3 分钟的常见曲目直接失败（worker 吞掉异常，UI 只是不出图）。行是 commit `9f88d49` 加的，同一段降采样逻辑在流式路径另有一份，没有测试覆盖。
-- **packed 音频帧被当成单声道**：PyAV 的 `frame.to_ndarray()` 对 packed 格式返回 `(1, samples*channels)`（`is_planar == False`），`_decode_with_av()` 按 `arr.shape[0]` 判声道数，于是 WAV / FLAC 这类 PCM 格式解出双倍长度的单声道（`stereo 800 帧 → (1, 1600)`）。测试素材只有单声道 `tests/assets/silence.wav`，看不出来。
+`_to_db()` 全程原地运算（`np.multiply(..., out=)` / `maximum` / `log10` / `*20`）：dB 矩阵本身是 268 MB 量级，链式临时数组会一次多占 1 GB。入参 `mag` 不会被改动。
