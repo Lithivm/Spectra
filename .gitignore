@@ -55,6 +55,7 @@ htmlcov/
 *.log
 /release-check/
 .claude/worktrees/
+.claude/settings.local.json
 
 # 参考材料堆（非代码，不进仓库）
 /_remote_ref/

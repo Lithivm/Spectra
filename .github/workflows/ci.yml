@@ -19,18 +19,23 @@ jobs:
         with:
           python-version: "3.10"
 
-      # 走 pyproject 的约束（含上界）—— 依赖漂移会在这里红，而不是等开发者
-      # 在某台新机器上 pip install 才发现。下界由 deps-min.yml 每周验。
+      # 走 pyproject 的依赖声明（只写下界）：CI 装最新版，破了就是这里红。
+      # 依赖有新版时由 dependabot 开 PR。
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
-      - name: Run algorithm tests
+      # 覆盖率门槛只设在 backend：前端主要是 QPainter/GL 绘制，追覆盖率是自欺。
+      # backend 目前 90%，门槛 85% 只防止回落。
+      - name: Run tests
         env:
           QT_QPA_PLATFORM: offscreen
           PYTHONPATH: src
-        run: python -m pytest tests/ -v --tb=short
+        run: >
+          python -m pytest tests/ -q --tb=short
+          --cov=spectra.backend --cov-report=term-missing
+          --cov-fail-under=85
 
   lint:
     runs-on: ubuntu-latest

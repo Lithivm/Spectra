@@ -20,7 +20,6 @@ a = Analysis(
         'pyfftw.interfaces.scipy_fft',
         'scipy.signal',
         'scipy.special.cython_special',
-        'sklearn.utils._cython_blas',  # internal API — verify on sklearn upgrades
         'soxr',
     ],
     hookspath=[],

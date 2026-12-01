@@ -41,21 +41,6 @@ def _load_shader(name: str) -> str:
         return f.read()
 
 
-_lut_cache: dict[str, list[QColor]] = {}
-
-
-def build_lut(palette_name: str = "spectra") -> list[QColor]:
-    """Precompute 256-entry QColor LUT. Wraps build_lut_np with QColor cache."""
-    cached = _lut_cache.get(palette_name)
-    if cached is not None:
-        return cached
-
-    arr = build_lut_np(palette_name)
-    lut = [QColor(int(r), int(g), int(b), int(a)) for r, g, b, a in arr]
-    _lut_cache[palette_name] = lut
-    return lut
-
-
 # ══════════════════════════════════════════════════════════════════════
 # Axis / colorbar widgets — painted alongside the GL spectrogram
 # ══════════════════════════════════════════════════════════════════════
