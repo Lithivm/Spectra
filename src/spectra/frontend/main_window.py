@@ -105,7 +105,7 @@ QLabel {{
 # ── worker 生命周期 ────────────────────────────────────────────────
 # QThread 的 wrapper 被 GC 时 sip 会直接 ~QThread —— 线程还在跑就析构是原生崩溃
 # （access violation，不是 Python 异常）。测试/关窗时窗口对象说散就散，而 preload
-# 里 librosa 的 import 要几秒，所以必须把 wrapper 钉到 thread 结束。
+# 里 scipy/FFTW 的预热要几秒，所以必须把 wrapper 钉到 thread 结束。
 class MainWindow(QMainWindow, ToolbarMixin, OutputChannelMixin):
     def __init__(self, settings: Any | None = None, playback: Any | None = None) -> None:
         super().__init__()

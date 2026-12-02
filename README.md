@@ -165,15 +165,13 @@ Spectra/
 | Library | Purpose |
 |---------|---------|
 | **PyQt6** | Desktop UI + OpenGL widget |
-| **librosa** | STFT, spectral features |
+| **scipy / numpy** | STFT, mel filterbank, MFCC (in-house `backend/dsp.py`) |
 | **pyFFTW** | FFTW bindings (faster FFT) |
 | **pyloudnorm** | EBU R128 loudness |
 | **PyAV** | Audio decoding (libav) |
 | **sounddevice** | Audio playback (PortAudio) |
 | **mutagen** | Metadata extraction |
-| **scipy** | Signal processing |
 | **numpy** | Numerical arrays |
-| **numba** | JIT (librosa dependency) |
 
 ## Troubleshooting · 故障排查
 
@@ -188,4 +186,4 @@ MIT
 
 ---
 
-*Built with PyQt6, OpenGL, librosa, pyFFTW, matplotlib, and sounddevice.*
+*Built with PyQt6, OpenGL, numpy/scipy, pyFFTW, and sounddevice.*

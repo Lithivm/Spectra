@@ -1,15 +1,16 @@
 """Mel convention pins — the project uses Slaney everywhere.
 
 Three places must agree: `spectra.backend.scales` (CPU), the mel branch of
-`spectra/frontend/shaders/spectrogram.frag` (GPU), and librosa's mel filterbank
-default. These tests guard against the convention drifting back to HTK in one
-place only, which is what produced the label/pixel mismatch.
+`spectra/frontend/shaders/spectrogram.frag` (GPU), and the frozen Slaney
+reference values below. These tests guard against the convention drifting back
+to HTK in one place only, which is what produced the label/pixel mismatch.
 """
 
 import math
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 SHADER = (Path(__file__).resolve().parent.parent
           / "src" / "spectra" / "frontend" / "shaders" / "spectrogram.frag")
@@ -57,13 +58,18 @@ class TestSlaneyConstants:
 
 
 class TestConventionAgreement:
-    def test_cpu_matches_librosa_default(self):
-        import librosa
+    # Slaney reference (identical to what librosa shipped, frozen when the
+    # project dropped librosa — see spectra/backend/dsp.py).
+    SLANEY = {
+        20: 0.3, 100: 1.5, 200: 3.0, 500: 7.5, 1000: 15.0,
+        2000: 25.081880157, 5000: 38.409400787, 10000: 48.491280944,
+        20000: 58.573161101,
+    }
+
+    def test_cpu_matches_slaney_reference(self):
         from spectra.backend import scales
-        for f in [20, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]:
-            cpu = scales.hz_to_mel(float(f))
-            lib = float(np.asarray(librosa.hz_to_mel(np.asarray([float(f)]))).item())
-            assert abs(cpu - lib) < 1e-9, f"librosa default moved off Slaney at {f} Hz"
+        for f, expected in self.SLANEY.items():
+            assert scales.hz_to_mel(float(f)) == pytest.approx(expected, abs=1e-9),                 f"mel convention drifted at {f} Hz"
 
     def test_array_and_scalar_paths_agree(self):
         from spectra.backend import scales
@@ -83,8 +89,8 @@ class TestConventionAgreement:
         # 不能再有第二套 mel 公式。
         labels = WIDGET.read_text(encoding="utf-8")
         cursor = VIEW_STATE.read_text(encoding="utf-8")
-        assert "librosa.hz_to_mel" not in labels
-        assert "librosa.hz_to_mel" not in cursor
+        assert "librosa" not in labels
+        assert "librosa" not in cursor
         assert "scales.mel_frac" in labels                 # 刻线位置
         assert "scales.hz_to_mel" in cursor and "scales.mel_to_hz" in cursor   # cursor 反解
 

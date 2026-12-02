@@ -44,7 +44,7 @@ def safe_slot(fn):
 # ── worker 生命周期 ────────────────────────────────────────────────
 # QThread 的 wrapper 被 GC 时 sip 会直接 ~QThread —— 线程还在跑就析构是原生崩溃
 # （access violation，不是 Python 异常）。测试/关窗时窗口对象说散就散，而 preload
-# 里 librosa 的 import 要几秒，所以必须把 wrapper 钉到 thread 结束。
+# 里 scipy/FFTW 的预热要几秒，所以必须把 wrapper 钉到 thread 结束。
 _RUNNING_WORKERS: list[QThread] = []
 
 
@@ -193,17 +193,14 @@ class _LoadWorker(QThread):
 
 
 class _PreloadWorker(QThread):
-    """Background thread to warm up heavy libraries (librosa, pyfftw, scipy).
+    """Background thread to warm up heavy libraries (scipy, pyfftw).
     Runs once at startup so the first file-open is instant."""
     ready = pyqtSignal()  # 不叫 finished：避免遮蔽 QThread.finished
 
     def run(self) -> None:
         try:
-            from spectra.backend.core import _ensure_librosa
-            _ensure_librosa()
-            # Also warm up scipy (used by quality analysis)
-            import scipy.signal  # noqa: F401
-            import scipy.ndimage  # noqa: F401
+            from spectra.backend.core import _preload_dsp
+            _preload_dsp()
         except Exception:
             pass
         self.ready.emit()

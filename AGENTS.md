@@ -2,7 +2,7 @@
 
 本地音频分析桌面工具：解码 → 声谱图（OpenGL）→ 播放 → 质量分析。目标用户是音乐爱好者与 HiFi 发烧友。
 
-PyQt6 + PyAV + numpy/scipy/librosa，Python ≥3.10，源码全部在 `src/spectra/`（`backend/` 解码与分析，`frontend/` Qt 与 OpenGL）。详细设计意图在 `docs/architecture/` 下的三份文档，改代码前读对应那份。
+PyQt6 + PyAV + numpy/scipy（DSP 自实现，不依赖 librosa），Python ≥3.10，源码全部在 `src/spectra/`（`backend/` 解码与分析，`frontend/` Qt 与 OpenGL）。详细设计意图在 `docs/architecture/` 下的三份文档，改代码前读对应那份。
 
 ## 命令
 
@@ -23,7 +23,7 @@ pyinstaller spectra.spec          # 打包，见 docs/architecture/build.md
 4. **QThread worker**：一律经 `_start_worker(worker, owner)` 启动。wrapper 被 GC 时线程还在跑 = sip 析构运行中的 QThread = 原生崩溃，栈顶会落在 `app.processEvents()`（看着不像 GC）。
 5. **Qt 信号槽**：主线程回调加 `@safe_slot`。
 6. **文案 / 颜色 / 图标 / 按钮样式**：分别走 `lang.t("中文", "English")`、`styles` 的 token、`icons.render_icon()`、`styles.btn_qss(变体)`。widget 里不写 hex、不写第二套按钮 QSS；改 token 前读 `docs/architecture/frontend.md` 的设计系统一节（对比度下限由 `tests/test_contrast.py` 钉着）。
-7. **重量级库延迟导入**：模块顶层只许 numpy；librosa / pyfftw / pyloudnorm / scipy.signal 在函数内导入（原因见 `docs/architecture/build.md` 的启动耗时）。
+7. **重量级库延迟导入**：模块顶层只许 numpy（以及自家 `scales` / `dsp`）；scipy.* / pyfftw / pyloudnorm 在函数内导入（原因见 `docs/architecture/build.md` 的启动耗时）。
 8. **播放位置存秒**：换通道/采样率时按秒折帧，不存帧号。
 9. **测试素材现场生成**：`tests/conftest.py` 的 `audio_path` / `tagged_audio_path` 写临时文件，仓库不放二进制 fixture。"只在极值才走"的分支靠调小常量逼出来（`TARGET_FRAMES`、`block_cols`），别造长素材。
 

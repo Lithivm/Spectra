@@ -16,35 +16,36 @@ from spectra.lang import t
 from .load import load_audio
 from .metadata import get_metadata, tag_label
 
-_librosa_ready = False
-_librosa_lock = __import__('threading').Lock()
+_preloaded = False
+_preload_lock = __import__('threading').Lock()
 
 
-def _ensure_librosa() -> None:
-    """One-time lazy setup: import librosa and (on libs that still support it) wire FFTW.
+def _preload_dsp() -> None:
+    """One-time warm-up of the analysis stack (scipy, pyfftw, FFTW wisdom).
 
-    librosa 1.0 removed ``set_fftlib`` — its FFT backend is no longer swappable. That
-    only affects librosa's own STFT calls (multi / mel / mfcc); the hot streaming path
-    uses pyfftw directly, so 1.0 just means those slower paths run on numpy/scipy.
+    Runs on a background thread at startup so the first file open does not pay
+    the import/plan cost.  Nothing here is required for import of the package —
+    failures are swallowed by the caller.
     """
-    global _librosa_ready
-    if _librosa_ready:
+    global _preloaded
+    if _preloaded:
         return
-    with _librosa_lock:
-        if _librosa_ready:
+    with _preload_lock:
+        if _preloaded:
             return
-        import warnings
-        import librosa
-        set_fftlib = getattr(librosa, "set_fftlib", None)
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", category=FutureWarning)
-            if set_fftlib is not None:
-                import pyfftw.interfaces.scipy_fft as fftw_scipy
-                set_fftlib(fftw_scipy)
-        _librosa_ready = True
+        import scipy.fft        # noqa: F401
+        import scipy.ndimage    # noqa: F401
+        import scipy.signal     # noqa: F401
+        try:
+            import pyfftw       # noqa: F401
+        except ImportError:
+            pass
+        from ._state import _ensure_wisdom
+        _ensure_wisdom()
+        _preloaded = True
 
 
-# Mixin imports are safe at module level — with their librosa/pyloudnorm
+# Mixin imports are safe at module level — with their scipy/pyloudnorm
 # imports moved to function-level, importing the modules is now lightweight.
 from .spectrum import _SpectrumMixin  # noqa: E402
 from .quality import _QualityMixin    # noqa: E402
@@ -71,7 +72,7 @@ class AudioAnalyzer(_SpectrumMixin, _QualityMixin):
     # Load
     # ------------------------------------------------------------------
     def load(self, filepath: str | Path) -> None:
-        _ensure_librosa()
+        _preload_dsp()
         filepath = Path(filepath)
         self.data, self.sample_rate, self._source_format = load_audio(filepath)
         self.channels = self.data.shape[0] if self.data.ndim > 1 else 1

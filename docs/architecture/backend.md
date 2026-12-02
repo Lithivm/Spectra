@@ -4,11 +4,12 @@
 
 | 模块 | 职责 |
 | --- | --- |
-| `core.py` | 门面：`load` / `waveform` / `info`，`_ensure_librosa()` 一次性把 librosa 接到 FFTW |
+| `core.py` | 门面：`load` / `waveform` / `info`，`_preload_dsp()` 预热 scipy / pyfftw / FFTW wisdom |
 | `load.py` | PyAV 解码（主）+ ffmpeg 子进程（兜底） |
 | `metadata.py` | mutagen 多格式元数据，内部统一成 `str → Any` |
 | `_state.py` | FFTW wisdom 持久化、STFT 缓存（`OrderedDict` 手动 LRU，`_MAX_STFT_CACHE = 8`）、`_max_reduce_with_carry` |
-| `spectrum.py` | STFT、多分辨率、相位重分配、流式渲染、mel/MFCC/RMS/ZCR |
+| `dsp.py` | 自实现的 DSP 原语：STFT、窗、mel 滤波器组、MFCC、RMS/ZCR/centroid（数值与 librosa 0.11 逐位一致，`tests/test_dsp.py` 钉参考值） |
+| `spectrum.py` | 多分辨率、相位重分配、流式渲染，以及把 mel/MFCC/RMS/ZCR 包成 mixin 方法 |
 | `quality.py` | 削波、高频截止、TT DR、LUFS、true peak |
 | `loudness.py` | EBU R128 原生采样率实现（K 权重 + 分块流式 + polyphase 真峰值），被 quality 调用 |
 | `scales.py` | Slaney mel 刻度，CPU 侧唯一实现 |
@@ -38,7 +39,7 @@ mutagen 多格式解析，输出**英文键**（`title` / `artist` / `album` / `
 
 ### STFT 与 dB
 
-- `stft()` 是薄封装（librosa），`spectrogram_db()` 才是入口：`mode="standard" | "multi" | "reassign"`，`ref="dbfs" | "peak"`。
+- `stft()` 是薄封装（`dsp.stft`），`spectrogram_db()` 才是入口：`mode="standard" | "multi" | "reassign"`，`ref="dbfs" | "peak"`。
 - `_amp_scale()` 把每 bin 的幅度还原成相对满量程，**先算幅度、最后统一转 dB**（三频段不再各自归一）。
 - hop 自适应：`_resolve_hop()` 取 `max(n_fft//8, min(n_fft, sr*duration/TARGET_FRAMES))`，`TARGET_FRAMES = 16384`，让长文件列数封顶。
 
@@ -68,8 +69,8 @@ complex STFT + 十几个 float64 临时量，4 分钟素材要 2.05 GB；分块�
 钉了"换块大小结果逐位相同"。
 
 分块用 `center=False` 跑在预 pad 的信号上（起点偏移 `pad − n_fft//2` 对齐窗中心），
-因此头尾几列是真帧 —— librosa 的 `center=True` 在首 `ceil(n_fft/2/hop)` 列走它自己的
-pre/post 快路径，那几列幅度会减半；分块版顺带把它们算对了（内部列与旧实现逐位相同）。
+因此头尾几列是真帧 —— 整段 `center=True` 的补零帧在头 `ceil(n_fft/2/hop)` 列幅度会减半；
+分块版顺带把它们算对了（内部列与整段实现逐位相同，`TestMultiMatchesSinglePassReference` 钉着）。
 
 ### 流式渲染（UI 的 standard 路径）
 
@@ -91,9 +92,9 @@ pre/post 快路径，那几列幅度会减半；分块版顺带把它们算对�
 
 ## 频率刻度 — `scales.py`
 
-mel 口径 2026-10 定为 **Slaney**：1 kHz 以下线性（`F_SP = 200/3` Hz per mel），以上对数（`LOGSTEP = ln(6.4)/27`），1 kHz 处 mel = 15。Y 轴刻线、cursor 读数、mel 滤波器组（librosa 默认即 Slaney）三者同一口径。
+mel 口径 2026-10 定为 **Slaney**：1 kHz 以下线性（`F_SP = 200/3` Hz per mel），以上对数（`LOGSTEP = ln(6.4)/27`），1 kHz 处 mel = 15。Y 轴刻线、cursor 读数、mel 滤波器组（`dsp.mel_filter`，Slaney 带宽归一）三者同一口径。
 
-选 Slaney 的理由：形状（低频等宽段 + 高频对数段）与临界带宽同构，比 HTK 单式更贴基准（相对 1 kHz 的每单位带宽倍数：2 kHz 2.00 vs Bark 1.98、10 kHz 10.0 vs 13.7；HTK 是 1.59 / 6.29），高频空间更大，利于看截止与 ringing。代价：1 kHz 有折点（两侧斜率差 3%）；和 torchaudio（默认 HTK）对拍 MFCC 要显式 `mel_scale='slaney'`，还得固定滤波器组归一化（librosa 按带宽归一、torchaudio 默认不归一）。
+选 Slaney 的理由：形状（低频等宽段 + 高频对数段）与临界带宽同构，比 HTK 单式更贴基准（相对 1 kHz 的每单位带宽倍数：2 kHz 2.00 vs Bark 1.98、10 kHz 10.0 vs 13.7；HTK 是 1.59 / 6.29），高频空间更大，利于看截止与 ringing。代价：1 kHz 有折点（两侧斜率差 3%）；和 torchaudio（默认 HTK）对拍 MFCC 要显式 `mel_scale='slaney'`，还得固定滤波器组归一化（本项目 `dsp.mel_filter` 按带宽归一，torchaudio 默认不归一）。
 
 bark 用 Zwicker & Fastl：`13·atan(0.00076f) + 3.5·atan((f/7500)²)`，shader 里 Newton–Raphson 4 次迭代反解。
 
@@ -108,7 +109,7 @@ LINEAR_CURVE  = {"power": 1.0, "lo": 0.0,  "span": 1.0}
 
 `set_palette()` 零硬编码：LUT 由 `_STOPS_TABLE` 的硬编码色标线性插值（色标采样自 matplotlib 原版），因此打包时排掉 matplotlib 是安全的。dB 范围 −120…0。spectra 的首点 = `BG_CANVAS`（纯黑），shader 用 `u_floor` 把未填充区淡到同一个值。
 
-## 实测性能（2026-12，i5-7200U / Python 3.13 / numpy 2.2 / librosa 0.11 / pyfftw）
+## 实测性能（2026-12，i5-7200U / Python 3.13 / numpy 2.2 / pyfftw）
 
 4 分钟 44.1 kHz 立体声（84.7 MB float32）：
 

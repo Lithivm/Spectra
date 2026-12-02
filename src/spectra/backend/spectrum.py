@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import dsp
 from ._state import (
     _stft_cache,
     _stft_lock,
@@ -121,18 +122,16 @@ class _SpectrumMixin:
         win_length: int | None = None,
         window: str = "hann",
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        import librosa
         if self.data is None:
             raise RuntimeError("未加载音频")
         hop = hop_length or (n_fft // 4)
         if win_length is None:
             win_length = n_fft
         audio = self.waveform
-        S = librosa.stft(audio, n_fft=n_fft, hop_length=hop,
-                         win_length=win_length, window=window)
-        freqs = librosa.fft_frequencies(sr=self.sample_rate, n_fft=n_fft)
-        times = librosa.frames_to_time(
-            np.arange(S.shape[1]), sr=self.sample_rate, hop_length=hop)
+        S = dsp.stft(audio, n_fft=n_fft, hop_length=hop,
+                     win_length=win_length, window=window)
+        freqs = dsp.fft_frequencies(self.sample_rate, n_fft)
+        times = dsp.frames_to_time(np.arange(S.shape[1]), self.sample_rate, hop)
         return freqs, times, S
 
     # ------------------------------------------------------------------
@@ -159,7 +158,6 @@ class _SpectrumMixin:
             "dbfs" (default) — absolute reference, values are true dBFS.
             "peak" — normalise to the file's own maximum (display option).
         """
-        import librosa
         _ensure_wisdom()
         hop = self._resolve_hop(n_fft, hop_length)
         cache_key = self._cache_key(mode, n_fft, hop, window, ref)
@@ -168,7 +166,7 @@ class _SpectrumMixin:
                 if cache_key in _stft_cache:
                     return _stft_cache[cache_key]
 
-        win = np.asarray(librosa.filters.get_window(window, win_length or n_fft), dtype=np.float32)
+        win = np.asarray(dsp.get_window(window, win_length or n_fft), dtype=np.float32)
         if len(win) < n_fft:
             win = np.pad(win, (0, n_fft - len(win)))
         scale = _amp_scale(win, n_fft, n_fft // 2 + 1)
@@ -366,7 +364,6 @@ class _SpectrumMixin:
         under ``center=True``), folding into ``acc`` with a running max. Only the
         (n_rows, n_cols) accumulator scales with track length.
         """
-        import librosa
         audio = self.waveform.astype(np.float32, copy=False)
         sr = self.sample_rate
         nyq = sr / 2.0
@@ -381,14 +378,14 @@ class _SpectrumMixin:
         mode = "reflect" if n_samples > pad else "constant"
         padded = np.pad(audio, pad, mode=mode)
 
-        grid = librosa.fft_frequencies(sr=sr, n_fft=grid_n)
+        grid = dsp.fft_frequencies(sr, grid_n)
         acc = np.zeros((len(grid), n_cols), dtype=np.float32)
         filled = False
         block_cols = 512
 
         for n_fft, f_lo, f_hi in bands:
             f_hi = min(f_hi, nyq)
-            win = np.asarray(librosa.filters.get_window(window, n_fft), dtype=np.float32)
+            win = np.asarray(dsp.get_window(window, n_fft), dtype=np.float32)
             scale = _amp_scale(win, n_fft, n_fft // 2 + 1).reshape(-1, 1)
             bf = np.fft.rfftfreq(n_fft, 1.0 / sr)
             mask = (bf >= f_lo) & (bf <= f_hi)
@@ -408,8 +405,8 @@ class _SpectrumMixin:
                 c1 = min(c0 + block_cols, n_cols)
                 start = c0 * hop + pad - n_fft // 2
                 seg = padded[start: start + (c1 - c0 - 1) * hop + n_fft]
-                S = librosa.stft(seg, n_fft=n_fft, hop_length=hop, win_length=n_fft,
-                                 window=win, center=False)
+                S = dsp.stft(seg, n_fft=n_fft, hop_length=hop, win_length=n_fft,
+                             window=win, center=False)
                 mapped = (np.abs(S[mask]) * band_scale)[row_map]
                 np.maximum(acc[r0:r1, c0:c1], mapped, out=acc[r0:r1, c0:c1])
             filled = True
@@ -448,13 +445,12 @@ class _SpectrumMixin:
         accumulators are kept. Whole-signal buffering held three complex STFTs plus a
         dozen float64 temporaries at once — 2 GB for a 4-minute track.
         """
-        import librosa
         audio = self.waveform
         sr = self.sample_rate
         hop = self._resolve_hop(n_fft, hop_length)
         wlen = win_length or n_fft
 
-        win = np.asarray(librosa.filters.get_window(window, wlen), dtype=np.float64)
+        win = np.asarray(dsp.get_window(window, wlen), dtype=np.float64)
         if len(win) < n_fft:
             win = np.pad(win, (0, n_fft - len(win)))
         gprime = np.gradient(win)                      # 窗导数
@@ -462,7 +458,7 @@ class _SpectrumMixin:
 
         win_ramp = win * ramp
         n_freqs = n_fft // 2 + 1
-        freqs_base = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
+        freqs_base = dsp.fft_frequencies(sr, n_fft)
         n_samples = len(audio)
         n_frames = 1 + n_samples // hop                # 与 librosa 的 center=True 同口径
 
@@ -482,9 +478,9 @@ class _SpectrumMixin:
             start = c0 * hop + pad - n_fft // 2
             seg = padded[start: start + (c1 - c0 - 1) * hop + n_fft]
 
-            X = librosa.stft(seg, n_fft=n_fft, hop_length=hop, window=win, center=False)
-            D = librosa.stft(seg, n_fft=n_fft, hop_length=hop, window=gprime, center=False)
-            C = librosa.stft(seg, n_fft=n_fft, hop_length=hop, window=win_ramp, center=False)
+            X = dsp.stft(seg, n_fft=n_fft, hop_length=hop, window=win, center=False)
+            D = dsp.stft(seg, n_fft=n_fft, hop_length=hop, window=gprime, center=False)
+            C = dsp.stft(seg, n_fft=n_fft, hop_length=hop, window=win_ramp, center=False)
 
             sq = np.abs(X).astype(np.float64)
             np.square(sq, out=sq)                     # 原地平方，省一份临时
@@ -535,52 +531,44 @@ class _SpectrumMixin:
         window: str = "hann",
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Compute mel-scale spectrogram → dB.  Returns (mel_freqs, times, db)."""
-        import librosa
         if self.data is None:
             raise RuntimeError("未加载音频")
         hop = hop_length or (n_fft // 8)
         audio = self.waveform
         fmax = fmax or (self.sample_rate / 2.0)
 
-        S = librosa.feature.melspectrogram(
-            y=audio, sr=self.sample_rate,
+        S = dsp.melspectrogram(
+            audio, self.sample_rate,
             n_mels=n_mels, n_fft=n_fft, hop_length=hop,
             fmin=fmin, fmax=fmax, window=window,
         )
-        db = librosa.power_to_db(S, ref=np.max, top_db=None)
-        mel_freqs = librosa.mel_frequencies(n_mels=n_mels, fmin=fmin, fmax=fmax)
-        times = librosa.frames_to_time(
-            np.arange(S.shape[1]), sr=self.sample_rate, hop_length=hop)
+        db = dsp.power_to_db(S, ref=np.max, top_db=None)
+        mel_freqs = dsp.mel_frequencies(n_mels, fmin, fmax)
+        times = dsp.frames_to_time(np.arange(S.shape[1]), self.sample_rate, hop)
         return mel_freqs, times, db
 
     # ------------------------------------------------------------------
     # MFCC
     # ------------------------------------------------------------------
     def mfcc(self, n_mfcc: int = 13) -> np.ndarray:
-        import librosa
         if self.data is None:
             raise RuntimeError("未加载音频")
-        audio = self.waveform
-        return librosa.feature.mfcc(y=audio, sr=self.sample_rate, n_mfcc=n_mfcc)
+        return dsp.mfcc(self.waveform, self.sample_rate, n_mfcc=n_mfcc)
 
     # ------------------------------------------------------------------
     # RMS
     # ------------------------------------------------------------------
     def rms(self, frame_length: int = 2048, hop_length: int | None = None) -> np.ndarray:
-        import librosa
         hop = hop_length or (frame_length // 4)
-        audio = self.waveform
-        return librosa.feature.rms(y=audio, frame_length=frame_length, hop_length=hop)[0]
+        return dsp.rms(self.waveform, frame_length=frame_length, hop_length=hop)
 
     # ------------------------------------------------------------------
     # Spectral Centroid
     # ------------------------------------------------------------------
     def spectral_centroid(self) -> tuple[np.ndarray, np.ndarray]:
-        import librosa
         if self.data is None:
             raise RuntimeError("未加载音频")
-        audio = self.waveform
-        centroid = librosa.feature.spectral_centroid(y=audio, sr=self.sample_rate)[0]
+        centroid = dsp.spectral_centroid(self.waveform, self.sample_rate)
         t = np.linspace(0, self.duration, len(centroid))
         return t, centroid
 
@@ -588,7 +576,6 @@ class _SpectrumMixin:
     # Zero Crossing Rate
     # ------------------------------------------------------------------
     def zcr(self) -> tuple[np.ndarray, np.ndarray]:
-        import librosa
-        zcr = librosa.feature.zero_crossing_rate(self.waveform)[0]
+        zcr = dsp.zero_crossing_rate(self.waveform)
         t = np.linspace(0, self.duration, len(zcr))
         return t, zcr

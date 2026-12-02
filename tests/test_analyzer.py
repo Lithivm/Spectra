@@ -806,12 +806,12 @@ class TestLongFilePaths:
 class TestMultiMatchesSinglePassReference:
     """分块 center=False 的实现要跟"整段 center=True"的参考实现逐列对齐。
 
-    只比中间列：librosa 的 center=True 头尾几列走的是它自己的 pre/post 快路径，
-    跟手算帧不一致（边界列本来就是图像边缘，不重要）。
+    只比中间列：center=True 的头尾几列是补零帧，跟手算帧不一致
+    （边界列本来就是图像边缘，不重要）。
     """
 
     def test_interior_columns_match(self):
-        import librosa
+        from spectra.backend import dsp
         from spectra.backend._state import _stft_cache
         from spectra.backend.spectrum import _amp_scale, _to_db
 
@@ -822,16 +822,16 @@ class TestMultiMatchesSinglePassReference:
         a = _make_analyzer_with_audio(x, sr)
         a.filepath = None
 
-        grid = librosa.fft_frequencies(sr=sr, n_fft=8192)
+        grid = dsp.fft_frequencies(sr, 8192)
         hop = 512
         acc = None
         for n_fft, f_lo, f_hi in ((8192, 0.0, 320.0), (2048, 320.0, 2800.0), (512, 2800.0, sr / 2)):
-            S = librosa.stft(a.waveform, n_fft=n_fft, hop_length=hop,
-                             win_length=n_fft, window="hann", center=True)
-            freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
+            S = dsp.stft(a.waveform, n_fft=n_fft, hop_length=hop,
+                         win_length=n_fft, window="hann", center=True)
+            freqs = dsp.fft_frequencies(sr, n_fft)
             mask = (freqs >= f_lo) & (freqs <= f_hi)
             bf = freqs[mask]
-            win = np.asarray(librosa.filters.get_window("hann", n_fft), dtype=np.float32)
+            win = np.asarray(dsp.get_window("hann", n_fft), dtype=np.float32)
             scale = _amp_scale(win, n_fft, n_fft // 2 + 1)[mask].reshape(-1, 1)
             rows = np.abs(S)[mask, :] * scale
             idx = np.clip(np.searchsorted(bf, grid), 0, len(bf) - 1)

@@ -276,7 +276,7 @@ class TestPreloadWorker:
     def test_emits_ready_even_if_warmup_fails(self, monkeypatch):
         import spectra.backend.core as core
 
-        monkeypatch.setattr(core, "_ensure_librosa", lambda: (_ for _ in ()).throw(RuntimeError("no librosa")))
+        monkeypatch.setattr(core, "_preload_dsp", lambda: (_ for _ in ()).throw(RuntimeError("warmup failed")))
         tw = workers._PreloadWorker()
         ready = _collect(tw.ready)
 
