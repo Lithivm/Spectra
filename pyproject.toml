@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 # 和 CI 装最新版，破了就是 CI 红（测试才是真正的防线，版本号不是）。上界反而会
 # 制造依赖冲突，并且把"何时发现破坏"推迟到改 pyproject 的那天。
 dependencies = [
-    "PyQt6>=6.6",
+    "PyQt6>=6.12.1",
     "mutagen>=1.47",
     "numpy>=1.24",
     "scipy>=1.11",
