@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spectra"
-version = "1.6.0"
+version = "1.7.0"
 description = "本地音频分析工具：元数据 + 频谱图可视化"
 requires-python = ">=3.10"
 # 只写下界，不写上界：发出去的 exe 是冻结依赖，用户侧不受版本约束影响；开发者
